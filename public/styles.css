@@ -2959,3 +2959,14 @@ body:not(.light-theme) .st-leg .cd{color:#FF8F85}
 .rk-nmrow{display:flex;align-items:center;gap:6px;min-width:0}
 .rk-nmrow .rk-nm{min-width:0}
 .rk-pnrow .st-g,.rk-nmrow .st-g{flex:none;margin-left:0}
+
+/* ===== Rodapé do Modo Liga: Encerrar rodada (só organizador) ===== */
+.footer-hall[hidden],.footer-round[hidden],.footer-round-hint[hidden]{display:none!important}
+.footer-round{display:flex;flex-direction:column;align-items:flex-end;gap:6px;padding:8px 0}
+.footer-end-round{min-height:48px;padding:0 20px;border:0;border-radius:12px;background:#B42318;color:#fff;font:800 15px 'DM Sans',system-ui,sans-serif;letter-spacing:0;cursor:pointer}
+.footer-end-round:hover:not(:disabled){background:#912018}
+.footer-end-round:focus-visible{outline:3px solid #6f8fe8;outline-offset:3px}
+.footer-end-round:disabled{cursor:not-allowed;background:#B42318;opacity:.55}
+.footer-round-hint{font-size:13px;font-weight:700;color:#b5b5ad}
+body.light-theme .footer-round-hint{color:#5A5A54}
+@media(max-width:580px){.footer-round{width:100%;align-items:stretch}.footer-end-round{width:100%}.footer-round-hint{text-align:center}}

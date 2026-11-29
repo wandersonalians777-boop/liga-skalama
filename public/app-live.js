@@ -5428,6 +5428,7 @@
     if (location.hash === "#hall") renderHall();
     if (location.hash === "#cartas") renderCards();
     renderHomeLinks();
+    renderFooterRound();
     renderElPresence();
     renderNightVoteCard();
     if (document.activeElement !== $("venue"))
@@ -6209,6 +6210,7 @@
   const liveModeName = (mode) => (mode === "coca" ? "Modo Super Liga" : "Modo Liga");
   // As abas "Modo Liga" e "Modo Super Liga" abrem a mesma tela de jogo; fica acesa a do modo atual.
   function markActiveTab(view = localStorage.getItem("liga-skalama-view") || "home") {
+    renderFooterRound(view);
     document
       .querySelectorAll("[data-view-button]")
       .forEach((button) =>
@@ -6391,6 +6393,36 @@
       },
       (balanced ? "Times sorteados (equilibrado). Diferença de força: " + strengthGap(teams.map((team) => team.players)).toFixed(1).replace(".", ",") + ". " : "Times sorteados. ") + "A sequência começa com Águia × Sol.",
     );
+  }
+  // ---------- Rodapé do Modo Liga: Encerrar rodada (pedido do dono) ----------
+  // Na aba Modo Liga o link do Hall da fama sai do rodapé; o organizador vê o botão vermelho quando há rodada sorteada.
+  function footerView() { return document.querySelector("[data-view]:not(.view-hidden)")?.dataset.view || localStorage.getItem("liga-skalama-view") || "home"; }
+  function renderFooterRound(view = footerView()) {
+    const hall = document.querySelector(".footer-hall"), box = $("footerRoundBox"), btn = $("footerEndRound"), hint = $("footerEndRoundHint");
+    if (!hall || !box || !btn || !state) return;
+    const liga = view === "live" && shownLiveMode() === "liga";
+    hall.hidden = liga;
+    const show = liga && !isEditLocked() && !!state.roundId && (state.teams || []).length > 0;
+    box.hidden = !show;
+    const busy = !!state.currentGame;
+    btn.disabled = !show || busy;
+    hint.hidden = !show || !busy;
+    if (busy) btn.setAttribute("aria-describedby", "footerEndRoundHint"); else btn.removeAttribute("aria-describedby");
+  }
+  // Encerrar rodada: os jogos ficam no histórico (Rodadas anteriores agrupa por roundId, com os nomes gravados em cada jogo);
+  // só saem da tela os times, a fila e o estado da rodada. Treinos que sobrarem: mesma regra do sorteio novo.
+  async function endRound() {
+    if (isEditLocked() || !state.roundId || state.currentGame) return;
+    const ok = await askConfirm({ title: "Encerrar a rodada?", message: "A classificação desta rodada vai para Rodadas anteriores. Os times sorteados e a fila saem da tela. Os jogos, gols, notas e cartas continuam salvos.", confirmText: "Encerrar rodada", tone: "red" });
+    if (!ok || state.currentGame) return;
+    const oldTraining = trainingGames();
+    if (oldTraining.length) await purgeTrainingGoals(oldTraining.map((game) => game.id));
+    await saveState({
+      ...(oldTraining.length ? { gameHistory: officialGames() } : {}),
+      teams: [], teamLabels: {}, lineups: null, absentPlayers: {}, reservePlayers: [],
+      roundId: null, matches: [], currentMatch: 0, matchResults: [],
+      currentGame: null, pendingMatch: null, challengeQueue: [], incidents: [], timer: freshTimer(),
+    }, "Rodada encerrada. A classificação está em Rodadas anteriores.");
   }
   // ---------- Sorteio equilibrado ----------
   // Força = nota média nos jogos oficiais do Modo Liga (mínimo de 3 jogos; com menos, a média geral da liga).
@@ -7879,6 +7911,7 @@
     $("addIncident").addEventListener("click", addIncident);
     $("adminAccessButton").addEventListener("click", requestAdminAccess);
     $("footerAdminButton").addEventListener("click", requestAdminAccess);
+    $("footerEndRound").addEventListener("click", endRound);
     bindLive();
     bindHistory();
     $("liveBadge").addEventListener("click", (event) => {
