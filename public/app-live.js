@@ -3636,7 +3636,7 @@
   // O PIN nunca é guardado no aparelho; só o nome escolhido (comodidade).
   const PV_ME_KEY = "skalama-me";
   const PZ = { data: null, msg: "", tone: "", busy: false, formSig: "", timer: null };
-  const PZA = { data: null, key: "", busy: false, timer: null, at: 0, access: null, links: new Map(), alerts: [], alerted: new Set(), accOpen: false, slots: 20, slotsKey: "", slotTimer: null, slotState: "" };
+  const PZA = { data: null, key: "", busy: false, timer: null, at: 0, access: null, links: new Map(), alerts: [], alerted: new Set(), accOpen: false, slots: 20, slotsKey: "", slotTimer: null, slotState: "", pick: [], pickQ: "", pickF: "all", pickRound: "", sending: null, mctx: null };
   const VT = { data: null, msg: "", tone: "", busy: false, cand: "", mine: "", formSig: "", timer: null };
   const VTA = { data: null, key: "", at: 0 };
   const VOTE = { winners: [], homeData: null, homeKey: "", homeAt: 0 };
@@ -4161,6 +4161,10 @@
     const slots = PZA.slots, full = !!round && confirmed.length >= round.slots, freeSlot = !!round && confirmed.length < round.slots;
     // Confirmar sem PIN: todo o Elenco (ativos e inativos: a presença é que decide quem fica ativo) fora dos confirmados e da espera.
     const manual = roster.filter((r) => !listed.has(pvNorm(r.name))).sort((a, b) => displayName(a.name).localeCompare(displayName(b.name), "pt-BR"));
+    // Seleção do "Confirmar sem PIN" fica em PZA (não no DOM): zera ao trocar de rodada; quem entrou na lista por outro caminho sai sozinho.
+    if (PZA.pickRound !== key) { PZA.pickRound = key; PZA.pick = []; PZA.pickQ = ""; PZA.pickF = "all"; }
+    if (data) { const avail = new Set(manual.map((r) => r.name)); PZA.pick = PZA.pick.filter((n) => avail.has(n)); }
+    PZA.mctx = { manual, free: round ? Math.max(0, round.slots - confirmed.length) : 0, full, waiting: waiting.length };
     const card = (p, i, wait) => {
       const nm = escapeHtml(displayName(p.name)), sub = wait ? (i === 0 ? "próximo a entrar" : "espera nº " + (i + 1)) : p.source === "organizador" ? "confirmado pelo organizador" : "";
       return '<li class="pza-card ' + (wait ? "is-wait" : "is-ok") + (p.keeper ? " is-keeper" : "") + '"><span class="pza-n">' + (i + 1) + '</span><span class="pza-nm"><span class="pza-nm-t">' + nm + "</span>" + (sub ? "<small>" + sub + "</small>" : "") + "</span>" +
@@ -4174,7 +4178,8 @@
     const sig = JSON.stringify([key, round, players, roster.map((r) => r.name + (r.has_pin ? "+" : "-")), manual.map((r) => r.name), slots, PZA.slotState, PZA.access?.players, [...PZA.links.keys()], PZA.alerts, PZA.names, [...DN.map]]);
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
-    const focusKey = document.activeElement && box.contains(document.activeElement) ? ["data-pza-step", "data-pza", "data-pza-up", "data-pza-remove"].map((a) => document.activeElement.getAttribute(a) !== null && "[" + a + '="' + CSS.escape(document.activeElement.getAttribute(a)) + '"]').find(Boolean) : "";
+    const focusKey = document.activeElement && box.contains(document.activeElement) ? ["data-pza-step", "data-pza", "data-pza-up", "data-pza-remove", "data-pzm-p", "data-pzm-f", "data-pzm-rm", "data-pzm"].map((a) => document.activeElement.getAttribute(a) !== null && "[" + a + '="' + CSS.escape(document.activeElement.getAttribute(a)) + '"]').find(Boolean) : "";
+    const caret = document.activeElement?.id === "pzmQ" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null, gridTop = $("pzmGrid")?.scrollTop || 0;
     const head = pzaHeadHtml(key, round, confirmed, waiting, "h4");
     const names = PZA.names?.pending?.length ? '<p class="pza-namesreq"><span class="pza-state nm-count">✎ ' + PZA.names.pending.length + (PZA.names.pending.length === 1 ? " pedido de nome" : " pedidos de nome") + "</span></p>" : "";
     box.innerHTML = '<div class="pza">' + head + names + pzaAlertsHtml() +
@@ -4187,15 +4192,77 @@
           '<div class="pza-sh"><h5>Confirmados</h5><span class="pza-tag is-ok">' + confirmed.length + " de " + round.slots + "</span></div>" +
           (confirmed.length ? '<ol class="pza-cards">' + confirmed.map((p, i) => card(p, i, false)).join("") + "</ol>" : '<p class="pv-hint">Ninguém ainda.</p>') +
           (waiting.length ? '<div class="pza-waitsec"><div class="pza-sh"><h5>Lista de espera</h5><span class="pza-tag is-wait">' + waiting.length + ' na espera</span></div><p class="pv-hint">Se alguém sair, o primeiro da espera entra sozinho e recebe aviso.</p><ol class="pza-cards">' + waiting.map((p, i) => card(p, i, true)).join("") + "</ol></div>" : "") +
-          '<div class="pza-manual">' + (manual.length ? '<label for="pzaAdd">Confirmar sem PIN</label>' : '<p class="pza-manual-t">Confirmar sem PIN</p>') + '<p>Para quem não tem celular ou não lembra o PIN.</p><div class="pza-mrow">' +
-          (manual.length ? '<select id="pzaAdd"><option value="">Escolha o jogador</option>' + manual.map((r) => '<option value="' + escapeHtml(r.name) + '">' + escapeHtml(displayName(r.name)) + (r.keeper ? " · goleiro" : "") + "</option>").join("") + "</select>"
-            : '<p class="pza-allin" role="status">Todos do Elenco já estão na lista</p>') +
-          '<button type="button" class="pza-btn is-outline" data-pza="add"' + (manual.length ? "" : " disabled") + ">Confirmar</button></div>" +
-          (full ? '<p class="pza-fullnote">Lista completa: quem você confirmar agora entra na lista de espera.</p>' : "") + "</div></div>" +
+          pzmHtml() + "</div>" +
           '<div class="pza-bar"><button type="button" class="pza-btn is-green" data-pza="use"' + (confirmed.length ? "" : " disabled") + ">✓ Usar a lista no Elenco · " + confirmed.length + (confirmed.length === 1 ? " vai jogar" : " vão jogar") + "</button></div>") +
       '<p class="pv-msg pza-pad" id="pzaMsg" role="status" aria-live="polite"></p>' + (data ? '<div class="pza-extra">' + nmaPendingHtml() + pzaAccessHtml() + "</div>" : "") + "</div>";
-    if (focusKey) box.querySelector(focusKey)?.focus();
+    if ($("pzmGrid")) { $("pzmGrid").scrollTop = gridTop; pzmFit(); }
+    if (focusKey) { const el = box.querySelector(focusKey); el?.focus(); if (el && caret && el.id === "pzmQ") try { el.setSelectionRange(caret[0], caret[1]); } catch {} }
   }
+  // ----- Confirmar sem PIN: grade com busca, filtros e vários marcados de uma vez (prévia aprovada pelo dono) -----
+  const PZM_CK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 5 5 9-10"/></svg>';
+  const PZM_FIT = new Map();
+  const pzmFold = (text) => pvNorm(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  function pzmList() {
+    const q = pzmFold(PZA.pickQ.trim()), f = PZA.pickF;
+    return (PZA.mctx?.manual || []).filter((r) => (f === "all" || (f === "gk") === !!r.keeper) && (!q || pzmFold(displayName(r.name)).includes(q) || pzmFold(r.name).includes(q)));
+  }
+  function pzmGridHtml() {
+    const list = pzmList(), pick = new Set(PZA.pick);
+    if (!list.length) return '<li class="pzm-nores">' + (PZA.pickQ.trim() ? "Ninguém com “" + escapeHtml(PZA.pickQ.trim()) + "”." : PZA.pickF === "gk" ? "Nenhum goleiro fora da lista." : "Ninguém para mostrar.") + "</li>";
+    return list.map((r) => {
+      const photo = cardPhotoUrl(pSlug(r.name)), nm = escapeHtml(displayName(r.name)), size = PLAYER_PHOTO_SIZE[photo] || [400, 400];
+      return '<li><button type="button" class="pzm-p" data-pzm-p="' + escapeHtml(r.name) + '" aria-pressed="' + pick.has(r.name) + '"' + (PZA.sending ? " disabled" : "") + '><span class="pzm-av" aria-hidden="true">' +
+        (photo ? '<img src="' + escapeHtml(photo) + '" alt="" loading="lazy" decoding="async" width="' + size[0] + '" height="' + size[1] + '">' : DX_SIL) + '</span><span class="pzm-nm"><b class="pzm-t">' + nm + "</b>" +
+        (r.keeper ? '<i class="pzm-gk" title="Goleiro">G</i><span class="sr-only"> (goleiro)</span>' : "") + '</span><span class="pzm-ck" aria-hidden="true">' + PZM_CK + "</span></button></li>";
+    }).join("");
+  }
+  function pzmFootHtml() {
+    const c = PZA.mctx || { free: 0, full: false }, n = PZA.pick.length, s = PZA.sending;
+    const chips = PZA.pick.map((name) => '<button type="button" class="pzm-chip" data-pzm-rm="' + escapeHtml(name) + '" aria-label="Desmarcar ' + escapeHtml(displayName(name)) + '"' + (s ? " disabled" : "") + ">" + escapeHtml(displayName(name)) + '<span aria-hidden="true">×</span></button>').join("");
+    let warn = "";
+    if (c.full) warn = "Lista completa: quem você confirmar agora entra na lista de espera.";
+    else if (n > c.free) { const y = n - c.free; warn = c.free === 1 ? "Só 1 vaga livre: o primeiro entra e " + y + (y === 1 ? " vai" : " vão") + " para a lista de espera." : "Só " + c.free + " vagas livres: os " + c.free + " primeiros entram e " + y + (y === 1 ? " vai" : " vão") + " para a lista de espera."; }
+    const label = s ? "Confirmando… (" + s.i + " de " + s.n + ")" : n ? "✓ Confirmar " + n + (n === 1 ? " jogador" : " jogadores") : "Escolha quem confirmar";
+    return '<div class="pzm-chips">' + chips + "</div>" + (warn ? '<p class="pzm-warn">' + warn + "</p>" : "") + '<button type="button" class="pzm-go" data-pza="add"' + (n && !s ? "" : " disabled") + ">" + label + "</button>";
+  }
+  function pzmHtml() {
+    const c = PZA.mctx, manual = c?.manual || [];
+    const head = '<div class="pzm-hd"><div><h5 class="pzm-title" id="pzmTitle">Confirmar sem PIN</h5><p class="pzm-sub">Para quem não tem celular ou não lembra o PIN.</p></div><span class="pzm-count">' + manual.length + " fora da lista</span></div>";
+    if (!manual.length) return '<section class="pza-manual pzm" aria-labelledby="pzmTitle">' + head + '<div class="pzm-empty"><p class="pza-allin" role="status">Todos do Elenco já estão na lista</p><button type="button" class="pzm-go" data-pza="add" disabled>Escolha quem confirmar</button></div></section>';
+    const f = (k, t) => '<button type="button" data-pzm-f="' + k + '" aria-pressed="' + (PZA.pickF === k) + '">' + t + "</button>";
+    return '<section class="pza-manual pzm" aria-labelledby="pzmTitle">' + head +
+      '<div class="pzm-tools"><div class="pzm-search' + (PZA.pickQ ? " has-q" : "") + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
+      '<input id="pzmQ" data-pzm="q" type="search" placeholder="Buscar jogador" aria-label="Buscar jogador" autocomplete="off" enterkeyhint="search" value="' + escapeHtml(PZA.pickQ) + '"><button type="button" class="pzm-clear" data-pzm="clear" aria-label="Limpar busca">×</button></div>' +
+      '<div class="pzm-filt" role="group" aria-label="Filtrar jogadores">' + f("all", "Todos") + f("linha", "Linha") + f("gk", "🧤 Goleiros") + "</div></div>" +
+      '<ul class="pzm-grid" id="pzmGrid" aria-label="Jogadores fora da lista">' + pzmGridHtml() + '</ul><div class="pzm-foot" id="pzmFoot" aria-live="polite">' + pzmFootHtml() + "</div></section>";
+  }
+  // Nome inteiro numa linha: a fonte desce de 13px até 9,5px até caber (medido uma vez por nome e largura).
+  function pzmFit() {
+    document.querySelectorAll("#pzmGrid .pzm-t").forEach((el) => {
+      if (!el.offsetParent) return;
+      const box = el.parentElement, room = box.clientWidth - (el.nextElementSibling ? el.nextElementSibling.offsetWidth + 4 : 0), key = el.textContent + "|" + room;
+      let size = PZM_FIT.get(key);
+      if (size === undefined) { size = 13; el.style.fontSize = size + "px"; while (el.scrollWidth > room + 0.5 && size > 9.5) { size -= 0.5; el.style.fontSize = size + "px"; } PZM_FIT.set(key, size); }
+      el.style.fontSize = size + "px";
+    });
+  }
+  function pzmGrid() { const g = $("pzmGrid"); if (g) { g.innerHTML = pzmGridHtml(); pzmFit(); } }
+  function pzmFoot() { const el = $("pzmFoot"); if (el) el.innerHTML = pzmFootHtml(); }
+  function pzmToggle(name, on) {
+    if (PZA.sending) return;
+    const has = PZA.pick.includes(name);
+    if (on === undefined) on = !has;
+    if (on && !has) PZA.pick.push(name); else if (!on && has) PZA.pick = PZA.pick.filter((n) => n !== name);
+    document.querySelectorAll("#pzmGrid [data-pzm-p]").forEach((b) => { if (b.dataset.pzmP === name) b.setAttribute("aria-pressed", String(on)); });
+    pzmFoot();
+  }
+  document.addEventListener("input", (event) => {
+    if (event.target?.id !== "pzmQ") return;
+    PZA.pickQ = event.target.value;
+    event.target.parentElement.classList.toggle("has-q", !!PZA.pickQ);
+    pzmGrid();
+  });
+  window.addEventListener("resize", () => { if ($("pzmGrid")) pzmFit(); });
   function pzaMsg(text, tone = "") { const el = $("pzaMsg"); if (el) { el.textContent = text; el.className = "pv-msg" + (tone ? " is-" + tone : ""); } if (text) notify(text, tone === "bad"); }
   // ----- Acesso dos jogadores: link pessoal de primeiro acesso (o único jeito de criar PIN) -----
   const PZA_SEEN_KEY = "skalama-pin-seen";
@@ -4461,9 +4528,28 @@
       if (r.ok) PZA.slotState = "";
       after(r, (kind === "open" ? "Lista aberta. Mande o convite no grupo." : kind === "close" ? "Lista fechada." : "Lista reaberta.") + pzaPromotedText(r.promoted), kind === "open" || kind === "reopen");
     } else if (kind === "add") {
-      const name = $("pzaAdd")?.value || ""; if (!name) { pzaMsg("Escolha quem confirmar.", "bad"); return; }
-      const r = await pvRpc("presence_admin_set", { p_round: key, p_name: name, p_going: true });
-      after(r, displayName(name) + (r.status === "wait" ? " entrou na lista de espera." : " confirmado."));
+      // Um de cada vez, na ordem do toque: a ordem decide quem pega a última vaga.
+      const list = PZA.pick.slice();
+      if (!list.length) { pzaMsg("Escolha quem confirmar.", "bad"); return; }
+      if (PZA.sending) return;
+      PZA.sending = { i: 0, n: list.length };
+      const inOk = [], waitOk = [], fail = []; let last = null;
+      pzmFoot(); pzmGrid();
+      for (const name of list) {
+        PZA.sending.i++; pzmFoot();
+        const r = await pvRpc("presence_admin_set", { p_round: key, p_name: name, p_going: true });
+        if (r && r.ok) { last = r; (r.status === "wait" ? waitOk : inOk).push(name); PZA.pick = PZA.pick.filter((n) => n !== name); }
+        else fail.push([name, pvError(r || {})]);
+      }
+      PZA.sending = null;
+      if (last?.view) { PZA.data = last.view; PZA.at = Date.now(); }
+      $("elPresence").dataset.sig = ""; renderElPresence();
+      const done = inOk.length + waitOk.length;
+      let text = "";
+      if (done === 1) text = displayName(inOk[0] || waitOk[0]) + (waitOk.length ? " entrou na lista de espera." : " confirmado.");
+      else if (done) text = [inOk.length ? inOk.length + (inOk.length === 1 ? " confirmado" : " confirmados") : "", waitOk.length ? waitOk.length + " na lista de espera" : ""].filter(Boolean).join(" · ");
+      if (fail.length) text = (text ? text + " · " : "") + "Não deu para confirmar: " + fail.map(([n, why]) => displayName(n) + " (" + why + ")").join(", ");
+      pzaMsg(text, fail.length ? "bad" : "");
     } else if (kind === "alerts-ok") {
       const last = PZA.alerts.reduce((m, a) => (Date.parse(a.at) > Date.parse(m) ? a.at : m), PZA.access?.now || new Date().toISOString());
       try { localStorage.setItem(PZA_SEEN_KEY, last); } catch {}
@@ -4552,6 +4638,19 @@
     if (step && !step.disabled) { pzaStep(Number(step.dataset.pzaStep)); return; }
     const up = event.target.closest?.("#elPresence [data-pza-up]");
     if (up && !up.disabled) { pzaPromote(up.dataset.pzaUp); return; }
+    const pk = event.target.closest?.("#elPresence [data-pzm-p]");
+    if (pk && !pk.disabled) { pzmToggle(pk.dataset.pzmP); return; }
+    const rm = event.target.closest?.("#elPresence [data-pzm-rm]");
+    if (rm && !rm.disabled) {
+      const chips = [...document.querySelectorAll("#pzmFoot [data-pzm-rm]")], i = chips.indexOf(rm);
+      pzmToggle(rm.dataset.pzmRm, false);
+      const next = document.querySelectorAll("#pzmFoot [data-pzm-rm]")[Math.min(i, PZA.pick.length - 1)] || document.querySelector("#pzmFoot .pzm-go");
+      next?.focus(); return;
+    }
+    const pf = event.target.closest?.("#elPresence [data-pzm-f]");
+    if (pf) { PZA.pickF = pf.dataset.pzmF; document.querySelectorAll("#elPresence [data-pzm-f]").forEach((b) => b.setAttribute("aria-pressed", String(b === pf))); pzmGrid(); return; }
+    const clr = event.target.closest?.('#elPresence [data-pzm="clear"]');
+    if (clr) { PZA.pickQ = ""; const q = $("pzmQ"); if (q) { q.value = ""; q.parentElement.classList.remove("has-q"); q.focus(); } pzmGrid(); return; }
     const a = event.target.closest?.("#elPresence [data-pza]");
     if (a && !a.disabled) { pzaAction(a.dataset.pza); return; }
     const x = event.target.closest?.("#elPresence [data-pza-remove]");
