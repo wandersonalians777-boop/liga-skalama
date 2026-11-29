@@ -3754,9 +3754,9 @@
   function renderPresence() {
     const box = $("presenca");
     if (!box) return;
-    if (!shared || !client) { box.innerHTML = '<div class="pv-wrap"><a class="pv-back" href="./">← Ir para o site</a><article class="pv-card"><p class="pv-kicker">CONVOCAÇÃO SKALAMA</p><p class="pv-empty">A lista de presença precisa de internet e do banco compartilhado.</p></article></div>'; return; }
+    if (!shared || !client) { box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Lista de presença", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><article class="pv-card"><p class="pv-kicker">CONVOCAÇÃO SKALAMA</p><p class="pv-empty">A lista de presença precisa de internet e do banco compartilhado.</p></article></div>'; return; }
     const data = PZ.data, round = data?.round, roster = data?.roster || [];
-    if (!box.querySelector(".pv-wrap")) box.innerHTML = '<div class="pv-wrap"><a class="pv-back" href="./">← Ir para o site</a><article class="pv-card" id="pzCard" aria-live="polite"></article><section class="pv-panel" id="pzForm" aria-labelledby="pzFormTitle"></section><section class="pv-panel" id="pzLists" aria-label="Lista de presença"></section><div class="pv-namebox" id="pzNameBox"></div></div>';
+    if (!box.querySelector(".pv-wrap")) box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Lista de presença", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><article class="pv-card" id="pzCard" aria-live="polite"></article><section class="pv-panel" id="pzForm" aria-labelledby="pzFormTitle"></section><section class="pv-panel" id="pzLists" aria-label="Lista de presença"></section><div class="pv-namebox" id="pzNameBox"></div></div>';
     if (PZ.invite) { pzRenderInvite(); $("pzNameBox").innerHTML = ""; $("pzNameBox").dataset.html = ""; return; }
     // "✎ Editar meu nome": quem o aparelho lembra já vem escolhido; senão escolhe na janela.
     {
@@ -4018,9 +4018,9 @@
   function renderVoting() {
     const box = $("votacao");
     if (!box) return;
-    if (!shared || !client) { box.innerHTML = '<div class="pv-wrap"><a class="pv-back" href="./">← Ir para o site</a><article class="pv-card"><p class="pv-kicker">CRAQUE DA NOITE</p><p class="pv-empty">A votação precisa de internet e do banco compartilhado.</p></article></div>'; return; }
+    if (!shared || !client) { box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Craque da noite", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><article class="pv-card"><p class="pv-kicker">CRAQUE DA NOITE</p><p class="pv-empty">A votação precisa de internet e do banco compartilhado.</p></article></div>'; return; }
     const data = VT.data, round = data?.round;
-    if (!box.querySelector(".pv-wrap")) box.innerHTML = '<div class="pv-wrap"><a class="pv-back" href="./">← Ir para o site</a><article class="pv-card vt-card" id="vtCard" aria-live="polite"></article><section class="pv-panel" id="vtForm" aria-labelledby="vtFormTitle"></section></div>';
+    if (!box.querySelector(".pv-wrap")) box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Craque da noite", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><article class="pv-card vt-card" id="vtCard" aria-live="polite"></article><section class="pv-panel" id="vtForm" aria-labelledby="vtFormTitle"></section></div>';
     if (!data) { $("vtCard").innerHTML = '<p class="pv-kicker">⭐ CRAQUE DA NOITE</p><p class="pv-empty">Carregando…</p>'; return; }
     if (!round) { $("vtCard").innerHTML = '<p class="pv-kicker">⭐ CRAQUE DA NOITE</p><p class="pv-empty">Nenhuma votação aberta agora. Ela abre quando o organizador encerra a noite.</p>'; $("vtForm").innerHTML = ""; return; }
     const parts = round.participants || [], stats = vtNightStats(round.round_key);
@@ -4096,6 +4096,28 @@
     if (event.target.id === "pzName") { renderPresence(); }
     if (event.target.id === "vtName") { renderVoting(); }
   });
+  // ----- Botão Voltar das páginas próprias (um componente só; prévia aprovada pelo dono) -----
+  // tone "dark" = sempre escuro (#cartas, #jogador); "auto" = claro no tema claro, escuro no tema escuro (#hall, #presenca, #votacao).
+  const BK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M15 5l-7 7 7 7"/></svg>';
+  function backBarHtml({ label = "Voltar", where = "", attrs = 'href="./"', tone = "auto", extra = "", scrolled = false, max = "" } = {}) {
+    const tag = /(^|\s)href=/.test(attrs) ? "a" : "button";
+    return '<div class="bk-bar is-' + tone + (scrolled ? " is-scrolled" : "") + '"' + (max ? ' style="--bk-max:' + max + '"' : "") + "><" + tag + ' class="bk" ' + (tag === "button" ? 'type="button" ' : "") + attrs + '><i aria-hidden="true">' + BK_ICON + "</i>" + escapeHtml(label) + "</" + tag + ">" +
+      '<span class="bk-where" aria-hidden="true">' + escapeHtml(where) + "</span>" + extra + "</div>";
+  }
+  // "is-scrolled" (linha embaixo + nome da página) depois de 40px de rolagem. Um listener passivo por área (página e perfil),
+  // tirado ao sair (mesma regra de memória das cartas).
+  const BK = { page: null, pf: null };
+  const bkScrolled = (target) => (target === window ? window.scrollY : target?.scrollTop || 0) > 40;
+  function bkWatch(slot, target, root) {
+    const cur = BK[slot];
+    if (cur && cur.target === target && cur.root === root) { cur.fn(); return; }
+    bkUnwatch(slot);
+    const fn = () => { const bar = root.querySelector(".bk-bar"); if (bar) bar.classList.toggle("is-scrolled", bkScrolled(target)); };
+    target.addEventListener("scroll", fn, { passive: true });
+    BK[slot] = { target, root, fn };
+    fn();
+  }
+  function bkUnwatch(slot) { const cur = BK[slot]; if (cur) { cur.target.removeEventListener("scroll", cur.fn); BK[slot] = null; } }
   // ----- Rotas próprias: #presenca e #votacao abrem só essa tela -----
   const PV_VIEWS = { "#presenca": "presenca", "#votacao": "votacao", "#hall": "hall", "#cartas": "cartas" };
   const PV_INVITE_RE = /^#presenca\/([A-Za-z0-9_-]{20,64})$/;
@@ -4105,7 +4127,7 @@
     if (!invite) PZ.invite = null;
     document.body.classList.toggle("pv-standalone", !!view);
     clearInterval(PZ.timer); clearInterval(VT.timer);
-    if (!view) return false;
+    if (!view) { bkUnwatch("page"); return false; }
     setView(view);
     window.scrollTo(0, 0);
     if (invite) pzInviteOpen(invite[1]);
@@ -4113,6 +4135,7 @@
     else if (view === "votacao") { renderVoting(); vtLoad(); VT.timer = setInterval(() => { if (!document.hidden) vtLoad(true); }, 10000); }
     else if (view === "cartas") cardsOpen();
     else hallOpen();
+    bkWatch("page", window, $(view));
     return true;
   }
   window.addEventListener("hashchange", () => {
@@ -4868,7 +4891,7 @@
     })() : '<p class="pf-empty">Ainda sem jogos neste modo.</p>';
     const ach = playerAchievements(slug);
     const tab = (mode, label, n) => '<button type="button" class="pf-tab' + (PF.mode === mode ? " is-on" : "") + '" role="tab" aria-selected="' + (PF.mode === mode) + '" data-pf-mode="' + mode + '">' + label + " <small>" + n + "</small></button>";
-    box.innerHTML = '<div class="pf-wrap"><div class="pf-bar-top"><button type="button" class="pf-back" data-pf-back>← Voltar</button><button type="button" class="pf-share" data-pf-share>Compartilhar</button></div>' + profileCardsHtml(slug) +
+    box.innerHTML = backBarHtml({ where: displayName(name) || "Jogador", attrs: "data-pf-back", tone: "dark", scrolled: bkScrolled(box), max: "640px", extra: '<button type="button" class="bk bk-plain" data-pf-share>Compartilhar</button>' }) + '<div class="pf-wrap">' + profileCardsHtml(slug) +
       '<header class="pf-head"><div class="pf-photo">' + (photo ? '<img src="' + escapeHtml(photo) + '" alt="Foto de ' + escapeHtml(displayName(name)) + '" onerror="this.remove()">' : "") + '<span aria-hidden="true">' + escapeHtml(initials || "?") + "</span></div>" +
       '<div class="pf-id"><h2 id="pfTitle">' + escapeHtml(displayName(name) || "Jogador") + "</h2>" +
         (shared && client && name ? '<button type="button" class="pv-switch nm-open" data-nm-open="' + escapeHtml(baseName(name)) + '">✎ Editar meu nome</button>' : "") + '<p class="pf-tags"><span>' + (isKeeper ? "Goleiro" : "Linha") + "</span>" + (playerCurrentTeam(slug) ? "<span>" + escapeHtml(playerCurrentTeam(slug)) + "</span>" : "") + (first ? "<span>desde " + escapeHtml(first.toLocaleDateString("pt-BR", { month: "short", year: "numeric" }).replace(". de ", "/").replace(" de ", "/")) + "</span>" : "") + "</p></div></header>" +
@@ -4891,12 +4914,13 @@
     box.hidden = false; document.body.classList.add("pf-open");
     renderProfile();
     box.scrollTop = 0;
-    box.querySelector(".pf-back")?.focus();
+    bkWatch("pf", box, box);
+    box.querySelector("[data-pf-back]")?.focus();
   }
   function closeProfile() {
     const box = $("jogador");
     if (!box || box.hidden) return;
-    box.hidden = true; PF.slug = ""; document.body.classList.remove("pf-open");
+    box.hidden = true; PF.slug = ""; document.body.classList.remove("pf-open"); bkUnwatch("pf");
     cardsUnobserve(box); box.innerHTML = ""; box.dataset.key = "";
     if (location.hash === "#cartas" && $("cartas")?.firstElementChild) cardsObserve($("cartas"));
     const focus = PF.lastFocus; PF.lastFocus = null;
@@ -4974,7 +4998,7 @@
     const box = $("hall");
     if (!box) return;
     const champs = superChampions(), months = allMonths();
-    box.innerHTML = '<div class="pv-wrap hall-wrap"><a class="pv-back" href="./">← Ir para o site</a>' +
+    box.innerHTML = backBarHtml({ where: "Hall da fama", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap hall-wrap">' +
       '<header class="hall-head"><p class="pv-kicker">LIGA SKALAMA</p><h2>🏆 Hall da fama</h2><p>Campeões, recordes e os melhores de cada mês. Toque num nome para ver o perfil.</p></header>' +
       '<section class="pv-panel" aria-labelledby="hallChamps"><h3 class="pv-h" id="hallChamps">CAMPEÕES DA SUPER LIGA</h3>' + (champs.length ? '<div class="hall-champs">' + champs.map((g) => {
         const side = g.winner === g.home ? "home" : "away", label = gameTeamLabel(g, side);
@@ -5298,7 +5322,7 @@
     const spRow = (types, kmax, cls) => { const row = types.map((t) => data.cur[t]).filter(Boolean); return row.length ? '<div class="cards-grid cards-sp-' + cls + '" data-kmax="' + kmax + '"' + cardKStyle("cards-sp-" + cls) + ">" + row.map((sp) => slot(cardInfo(sp.slug, sp, data))).join("") + "</div>" : ""; };
     const kBig = "0.52|1.05", kSmall = "0.52|0.78"; // celular | PC (≥ 760px): limite da escala; a coluna real manda (cardsFitGrids)
     const nothing = !officialGames().length;
-    box.innerHTML = '<div class="cards-wrap"><a class="pv-back cards-back" href="./" data-cards-back>← Voltar</a>' +
+    box.innerHTML = backBarHtml({ where: "Coleção de cartas", attrs: 'href="./" data-cards-back', tone: "dark", scrolled: bkScrolled(window), max: "1200px" }) + '<div class="cards-wrap">' +
       '<header class="cards-head"><img src="./assets/escudo-skalama-oficial.png" alt="" width="48" height="64"><div><h2 id="cardsTitle">Coleção de cartas <span>Skalama</span></h2><p>Temporada ' + cardYear() + " · Modo Liga e Super Liga</p></div></header>" +
       (nothing ? '<p class="cards-empty">As cartas aparecem depois dos primeiros jogos.</p>' :
         (specials.length ? '<section class="cards-stage" aria-labelledby="cardsSpTitle"><h3 class="cards-stage-h" id="cardsSpTitle">⭐ Especiais do mês</h3><p class="cards-stage-sub">' + escapeHtml(monthLabel(data.curKey).split(" ")[0]) + (specials.some((x) => x.partial) ? " (parcial)" : "") + " · uma de cada · só o artilheiro pode repetir</p>" +
