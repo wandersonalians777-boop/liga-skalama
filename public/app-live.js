@@ -1625,9 +1625,7 @@
     return out || {};
   }
   function renderStandings() {
-    const roundId = state.roundId || state.currentGame?.roundId;
-    const games = roundId ? officialGames().filter((game) => game.roundId === roundId) : [];
-    const rows = standingsForGames(games, new Map((state.teams || []).map((team) => [team.name, teamLabel(team.name)])));
+    const rows = roundStandingRows();
     $("roundStandings").innerHTML = standingsTable(rows, "A classificação será atualizada após a primeira partida concluída.");
   }
   function renderHistoricalStandings() {
@@ -3020,12 +3018,12 @@
       }
       const playing = new Set([state.currentGame?.home, state.currentGame?.away].filter(Boolean)), field = locked ? ptOnField(true) : null,
         cards = locked
-          ? teams.map((team) => { const [head, ink] = superHead(team); return ptCard(team.key, team.name, head, ink, team.players.map((player) => [player, team.starters.includes(player) ? "" : "Reserva"]), field.has(team.key)); }).join("")
+          ? (() => { const rows = superStandings(); return teams.map((team) => { const [head, ink] = superHead(team); return ptCard(team.key, team.name, head, ink, team.players.map((player) => [player, team.starters.includes(player) ? "" : "Reserva"]), { status: field.has(team.key) ? { kind: "live" } : null, record: rows.find((row) => row.name === team.key) }); }).join(""); })()
           : teams.map((team) => superTeamCard(team, sl, !playing.has(team.key))).join("");
       // Visitantes só veem os times depois que o organizador confirma (sorteio da ordem dos jogos).
       html += status === "setup"
         ? locked ? "" : '<div class="sl-teams">' + cards + "</div>"
-        : '<details class="sl-teams-details"' + (superTeamsOpen || locked ? " open" : "") + "><summary>" + (locked ? "Escalação dos times" : "Times e jogadores") + " · " + teams.length + " times · " + sl.starters + " titulares por time</summary><div class=\"" + (locked ? "public-teams-grid pt-grid" : "sl-teams") + "\">" + cards + "</div></details>";
+        : '<details class="sl-teams-details"' + (superTeamsOpen || locked ? " open" : "") + "><summary>" + (locked ? "Escalação dos times · " + ptCountText(teams.length, teams.reduce((n, team) => n + team.players.length, 0)) : "Times e jogadores · " + teams.length + " times · " + sl.starters + " titulares por time") + "</summary><div class=\"" + (locked ? "public-teams-grid pt-grid" : "sl-teams") + "\">" + cards + "</div></details>";
       if (!locked)
         html += '<div class="button-row sl-actions">' +
           (status === "setup" ? '<button type="button" class="button button-primary" data-sl-action="draw">' + (teams.length === 2 ? "Começar jogo único" : "Sortear ordem dos jogos") + "</button>" : "") +
@@ -3044,7 +3042,7 @@
     const focusKey = box.contains(document.activeElement) ? document.activeElement?.dataset?.focusKey : "";
     superMarkup = html;
     box.innerHTML = html;
-    box.querySelectorAll(".pt-grid").forEach(ptFit);
+    box.querySelectorAll(".pt-grid").forEach((grid) => { ptFit(grid); ptWatch(grid); });
     if (focusKey) box.querySelector('[data-focus-key="' + focusKey + '"]')?.focus();
   }
   // Escalação dos times (visitante): card com a cor e o escudo do time, igual ao Elenco e sorteio.
@@ -3056,14 +3054,49 @@
     const fixture = superNextFixture(), pending = state.superLiga?.pending;
     return new Set(fixture && pending?.prepared && pending.fixtureId === fixture.id ? [fixture.home, fixture.away] : []);
   }
-  function ptCard(key, label, head, ink, players, onField) {
-    const src = crestFor(key, label),
+  // Selo da situação de cada time no Modo Liga: EM CAMPO (partida preparada ou rodando), PRÓXIMO e Nº NA FILA,
+  // pela ordem de pendingMatch/challengeQueue (só leitura: não muda a fila).
+  function ptQueueStatus() {
+    const live = ptOnField(false), out = new Map(), queue = (state.challengeQueue || []).filter((name) => name && !live.has(name)), p = state.pendingMatch;
+    live.forEach((name) => out.set(name, { kind: "live" }));
+    if (live.size) queue.forEach((name, i) => { if (!out.has(name)) out.set(name, i ? { kind: "q", n: i + 1 } : { kind: "next" }); });
+    else {
+      [p?.home, p?.away].forEach((name) => { if (name) out.set(name, { kind: "next" }); });
+      queue.filter((name) => !out.has(name)).forEach((name, i) => out.set(name, { kind: "q", n: i + 1 }));
+    }
+    return out;
+  }
+  // Campanha de cada time na rodada atual: as mesmas linhas da Classificação (renderStandings).
+  function roundStandingRows() {
+    const roundId = state.roundId || state.currentGame?.roundId;
+    const games = roundId ? officialGames().filter((game) => game.roundId === roundId) : [];
+    return standingsForGames(games, new Map((state.teams || []).map((team) => [team.name, teamLabel(team.name)])));
+  }
+  function ptRecordHtml(row) {
+    if (!row || !row.played) return "";
+    const pill = (cls, n, letter, word) => '<span class="pt-r ' + cls + '">' + n + '<span aria-hidden="true"> ' + letter + '</span><span class="sr-only"> ' + word + "</span></span>";
+    return '<p class="pt-rec"><span class="pt-rec-k">Na rodada:</span> ' + pill("is-v", row.wins, "V", row.wins === 1 ? "vitória" : "vitórias") + " " + pill("is-e", row.draws, "E", row.draws === 1 ? "empate" : "empates") + " " + pill("is-d", row.losses, "D", row.losses === 1 ? "derrota" : "derrotas") +
+      ' <b class="pt-pts">' + row.points + " " + (row.points === 1 ? "ponto" : "pontos") + "</b></p>";
+  }
+  // opts: { status: { kind: "live" | "next" | "q", n }, record: linha da classificação }
+  function ptCard(key, label, head, ink, players, opts = {}) {
+    const src = crestFor(key, label), status = opts.status, onField = status?.kind === "live",
       initials = String(label || "").replace(/^time\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
     const crest = '<span class="pt-crest' + (src ? "" : " pt-initials") + '" aria-hidden="true">' + (src ? '<img src="' + escapeHtml(src) + '" alt="">' : escapeHtml(initials || "?")) + "</span>";
-    return '<article class="pt-card' + (onField ? " is-on-field" : "") + '"><header class="pt-head" style="--team-color:' + head + ";--team-ink:" + ink + '">' + crest + '<strong class="pt-name">' + escapeHtml(label) + "</strong>" + (onField ? '<span class="pt-live">EM CAMPO</span>' : "") + '</header><ol class="pt-list">' +
-      players.map(([name, extra], index) => '<li><span class="pt-num">' + (index + 1) + '</span><span class="pt-player">' + plink(name) + "</span>" + (keeper(name) ? '<b class="pt-g" title="Goleiro" aria-label="Goleiro">G</b>' : "") + (extra ? '<small class="pt-extra">' + extra + "</small>" : "") + "</li>").join("") +
-      "</ol></article>";
+    const badge = !status ? "" : status.kind === "live" ? '<span class="pt-st pt-live"><i aria-hidden="true"></i>EM CAMPO</span>' : status.kind === "next" ? '<span class="pt-st is-next">PRÓXIMO</span>' : '<span class="pt-st is-q">' + status.n + "º NA FILA</span>";
+    const light = String(ink).toLowerCase() !== "#ffffff" && String(ink).toLowerCase() !== "#fff";
+    // Goleiro em primeiro (a ordem dos demais não muda).
+    const sorted = [...players.filter(([name]) => keeper(name)), ...players.filter(([name]) => !keeper(name))];
+    return '<article class="pt-card' + (onField ? " is-on-field" : "") + '"><header class="pt-head' + (light ? " is-light" : "") + '" style="--team-color:' + head + ";--team-ink:" + ink + '">' + crest + '<strong class="pt-name">' + escapeHtml(teamDisplayName(label)) + "</strong>" + badge + "</header>" + ptRecordHtml(opts.record) + '<ul class="pt-list">' +
+      sorted.map(([name, extra]) => {
+        const gk = keeper(name), slug = pSlug(name),
+          inner = pvAvatar(name, 34) + '<span class="pt-player">' + escapeHtml(displayName(name)) + "</span>" + (gk ? '<b class="pt-gk"><span aria-hidden="true">🧤</span> GOLEIRO</b>' : "") + (extra ? '<small class="pt-extra">' + extra + "</small>" : "");
+        return "<li" + (gk ? ' class="is-gk"' : "") + ">" + (slug ? '<a class="pt-row" href="#jogador/' + slug + '">' + inner + "</a>" : '<span class="pt-row">' + inner + "</span>") + "</li>";
+      }).join("") +
+      "</ul></article>";
   }
+  // Topo da escalação: "N times · N jogadores".
+  function ptCountText(teams, players) { return teams + (teams === 1 ? " time" : " times") + " · " + players + (players === 1 ? " jogador" : " jogadores"); }
   // Garantia extra: se um nome ainda não couber na linha, diminui a fonte até caber (nunca corta nem quebra).
   function ptFit(root) {
     // Selo EM CAMPO desce para baixo do nome quando os dois não cabem lado a lado.
@@ -3071,7 +3104,7 @@
       head.classList.remove("is-tight");
       const name = head.querySelector(".pt-name");
       name.style.fontSize = "";
-      if (!head.querySelector(".pt-live")) return;
+      if (!head.querySelector(".pt-st")) return;
       let size = parseFloat(getComputedStyle(name).fontSize);
       while (name.scrollWidth > name.clientWidth + 0.5 && size > 16) { size = Math.max(16, size - 0.5); name.style.fontSize = size + "px"; }
       if (name.scrollWidth > name.clientWidth + 0.5) { name.style.fontSize = ""; head.classList.add("is-tight"); }
@@ -3082,7 +3115,14 @@
       while (el.scrollWidth > el.clientWidth + 0.5 && size > 9 && guard++ < 20) { size -= 0.5; el.style.fontSize = size + "px"; }
     });
   }
-  window.addEventListener("resize", () => document.querySelectorAll(".pt-grid").forEach(ptFit));
+  // Refaz o ajuste quando a grade muda de largura ou aparece (ex.: estava escondida em outra aba quando foi montada).
+  const PT_RO = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((entry) => {
+    const w = Math.round(entry.contentRect.width);
+    if (w > 0 && String(w) !== entry.target.dataset.fitW) { entry.target.dataset.fitW = String(w); ptFit(entry.target); }
+  })) : null;
+  function ptWatch(root) { if (PT_RO && root) PT_RO.observe(root); }
+  if (!PT_RO) window.addEventListener("resize", () => document.querySelectorAll(".pt-grid").forEach(ptFit));
+  document.fonts?.ready?.then(() => document.querySelectorAll(".pt-grid").forEach(ptFit));
   // Times já sorteados para a rodada atual? Times de uma rodada antiga (jogos numa noite anterior à data do jogo) não contam.
   function ligaDrawnForRound() {
     if (state.currentGame) return true;
@@ -3136,13 +3176,18 @@
     const note = $("ligaPublicNote");
     note.hidden = !(otherMode && state.currentGame);
     note.textContent = "Agora está rolando um jogo da Super Liga. Veja o placar na aba Modo Super Liga.";
-    const field = ptOnField(false);
+    const status = ptQueueStatus(), rows = roundStandingRows();
+    let count = 0;
     const markup = teams.map((team) => {
-      const [head, ink] = EL_HEAD[team.name] || ["#0d0d0d", "#ffffff"];
-      return ptCard(team.name, teamLabel(team.name), head, ink, lineupForTeam(team.name).map((name) => [name, ""]), field.has(team.name));
+      const [head, ink] = EL_HEAD[team.name] || ["#0d0d0d", "#ffffff"], players = lineupForTeam(team.name);
+      count += players.length;
+      return ptCard(team.name, teamLabel(team.name), head, ink, players.map((name) => [name, ""]), { status: status.get(team.name) || null, record: rows.find((row) => row.name === team.name) });
     }).join("");
+    const countEl = $("ligaPublicCount"), countText = ptCountText(teams.length, count);
+    if (countEl && countEl.textContent !== countText) countEl.textContent = countText;
     const grid = $("ligaPublicTeamsGrid");
     if (grid.dataset.markup !== markup) { grid.dataset.markup = markup; grid.innerHTML = markup; ptFit(grid); }
+    ptWatch(grid);
   }
   function bindSuperLiga() {
     const box = $("superLigaPanel");
