@@ -1849,14 +1849,20 @@
     if (duo && DX_HTML.get(duo) !== html) { DX_HTML.set(duo, html); duo.innerHTML = html; dxFit(duo); }
     renderNightVoteCard();
   }
+  const fmt2s = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",");
   function renderSeasonHighlights() {
     const now = new Date(),
       monthKey =
         now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
-    $("seasonMonth").textContent = now.toLocaleDateString("pt-BR", {
-      month: "long",
-      year: "numeric",
-    });
+    // Cabeçalho: mês em maiúsculas + selo PARCIAL enquanto o mês não acabou (mês fechado: "NOVEMBRO 2026", sem selo).
+    {
+      const shownMonth = new Date(now.getFullYear(), now.getMonth(), 1), partial = shownMonth.getFullYear() === now.getFullYear() && shownMonth.getMonth() === now.getMonth();
+      const name = shownMonth.toLocaleDateString("pt-BR", { month: "long" }).toUpperCase();
+      const label = partial ? escapeHtml(name) + ' <b class="dxm-partial">PARCIAL</b>' : escapeHtml(name + " " + shownMonth.getFullYear());
+      const head = '<span class="dxm-month">' + label + "</span>";
+      if ($("seasonHead").dataset.html !== head) { $("seasonHead").dataset.html = head; $("seasonHead").innerHTML = head; $("homeDestMonth").innerHTML = label; }
+      $("seasonMonth").textContent = "Toque no jogador para ver a carta.";
+    }
     const games = ligaGames().filter((game) => {
       const date = new Date(game.finishedAt);
       return (
@@ -1886,10 +1892,12 @@
             sum: 0,
             games: 0,
             conceded: 0,
+            assists: 0,
           };
         entry.sum += Number(p.score) || 0;
         entry.games++;
         entry.conceded += Number(p.goalsAgainst) || 0;
+        entry.assists += Number(p.assists) || 0;
         scores.set(key, entry);
       });
     }
@@ -1917,12 +1925,33 @@
     const lead = (rows) => rows.length ? rows.filter((row) => row.average === rows[0].average).map((row) => ({ ...row, ...dxTeamOf(games, row.player) })) : [];
     const scorers = goalRows.length ? goalRows.filter((row) => row[1] === goalRows[0][1]).map(([player, n]) => ({ player, n, ...dxTeamOf(games, player) })) : [];
     const lineLead = lead(lineRows), keeperLead = lead(keeperRows);
+    // Prêmios do mês (quem ganha não mudou): cada um vira um card; se a mesma pessoa leva mais de um, um card só com os números juntos.
+    const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+    const awards = [];
+    if (scorers.length) { const g = gamesOf(scorers[0].player), n = scorers[0].n; awards.push({ key: "art", icon: "⚽", label: "ARTILHEIRO DO MÊS", short: "ARTILHEIRO", rows: scorers, big: String(n), cap: n === 1 ? "gol no mês" : "gols no mês", pills: [plural(g, "jogo", "jogos"), fmt2s(n / Math.max(1, g)) + " por jogo"], games: g, goals: n }); }
+    if (lineLead.length) { const r = lineLead[0], gl = goalsByPlayer.get(r.player) || 0; awards.push({ key: "line", icon: "⭐", label: "DESTAQUE DE LINHA", short: "DESTAQUE DE LINHA", rows: lineLead, big: fmt1(r.average), cap: "nota média", pills: [plural(r.games, "jogo", "jogos"), plural(gl, "gol", "gols"), r.assists + " assist."], games: r.games, goals: gl }); }
+    if (keeperLead.length) { const r = keeperLead[0]; awards.push({ key: "gk", icon: "🧤", label: "GOLEIRO DO MÊS", short: "GOLEIRO", rows: keeperLead, big: fmt1(r.average), cap: "nota média no gol", pills: [plural(r.games, "jogo", "jogos"), plural(r.conceded, "sofrido", "sofridos")], games: r.games }); }
+    const groups = [];
+    for (const a of awards) {
+      const slug = a.rows.length === 1 ? pSlug(a.rows[0].player) : "";
+      const same = slug && groups.find((g) => g.slug === slug);
+      if (same) same.list.push(a); else groups.push({ slug, list: [a] });
+    }
+    const empties = [!scorers.length ? "Artilheiro do mês: sem gols no mês." : "", !lineLead.length ? "Destaque de linha: sem score registrado." : "", !keeperLead.length ? "Goleiro do mês: nenhum goleiro com " + MIN_KEEPER_GAMES + " jogos ou mais no gol." : ""].filter(Boolean);
+    const units = groups.reduce((sum, g) => sum + Math.min(3, g.list.length > 1 && groups.length > 1 ? 2 : g.list.length > 1 ? 3 : 1), 0);
+    const cardHtmlOf = (g) => {
+      const list = g.list, first = list[0], row = first.rows[0], multi = list.length > 1, names = first.rows.map((r) => displayName(r.player)).join(" · ");
+      const span = multi ? (groups.length > 1 ? 2 : 3) : 1;
+      const bigs = list.map((a) => '<div class="dxm-big"><b>' + escapeHtml(a.big) + "</b><small>" + escapeHtml(a.cap) + "</small></div>").join("");
+      const art = list.find((a) => a.key === "art");
+      const pills = multi ? [plural(Math.max(...list.map((a) => a.games)), "jogo", "jogos")].concat(art ? [fmt2s(art.goals / Math.max(1, art.games)) + " gol/jogo"] : []) : first.pills;
+      return '<a class="dxm-card' + (multi ? " is-multi" : "") + '" style="--span:' + span + '" href="#jogador/' + pSlug(row.player) + '">' + (multi ? '<span class="dxm-badge">🏆 ' + list.length + " PRÊMIOS</span>" : "") +
+        '<p class="dxm-k">' + list.map((a) => '<span aria-hidden="true">' + a.icon + "</span> " + (multi ? a.short : a.label)).join(" · ") + "</p>" +
+        '<span class="dxm-who">' + dxAvatar(row.player, row.team, row.label, true) + '<span class="dxm-id"><span class="dxm-nm' + (first.rows.length > 1 ? " is-tie" : " dx-fit") + '">' + escapeHtml(names) + "</span>" + (row.label ? '<span class="dxm-team">time <b>' + escapeHtml(teamDisplayName(row.label)) + "</b></span>" : "") + "</span></span>" +
+        '<span class="dxm-num"><span class="dxm-bigs">' + bigs + '</span><span class="dxm-pills">' + pills.map((t) => "<span>" + escapeHtml(t).replace(/^([\d,]+)/, "<b>$1</b>") + "</span>").join("") + "</span></span></a>";
+    };
     const html = games.length
-      ? '<div class="dx-duo">' +
-        dxMini("ARTILHEIRO DO MÊS", scorers, scorers.length ? String(scorers[0].n) : "", scorers.length ? [["", scorers[0].n === 1 ? "gol no mês" : "gols no mês"], [gamesOf(scorers[0].player), gamesOf(scorers[0].player) === 1 ? "jogo" : "jogos"]] : "Sem gols no mês.") +
-        dxMini("DESTAQUE DE LINHA", lineLead, lineLead.length ? fmt1(lineLead[0].average) : "", lineLead.length ? [[lineLead[0].games, lineLead[0].games === 1 ? "jogo" : "jogos"], [goalsByPlayer.get(lineLead[0].player) || 0, (goalsByPlayer.get(lineLead[0].player) || 0) === 1 ? "gol" : "gols"]] : "Sem score registrado.") +
-        "</div>" +
-        dxMini("GOLEIRO DO MÊS", keeperLead, keeperLead.length ? fmt1(keeperLead[0].average) : "", keeperLead.length ? [[keeperLead[0].games, keeperLead[0].games === 1 ? "jogo" : "jogos"], [keeperLead[0].conceded, keeperLead[0].conceded === 1 ? "sofrido" : "sofridos"]] : "Nenhum goleiro com " + MIN_KEEPER_GAMES + " jogos ou mais.", true)
+      ? '<div class="dxm-grid" style="--cols:' + Math.max(1, Math.min(3, units)) + '">' + groups.map(cardHtmlOf).join("") + "</div>" + (empties.length ? '<p class="dxm-empty">' + empties.map(escapeHtml).join("<br>") + "</p>" : "")
       : '<p class="empty-state season-empty">Ainda não há partidas finalizadas neste mês.</p>';
     const box = $("seasonHighlights");
     if (DX_HTML.get(box) !== html) { DX_HTML.set(box, html); box.innerHTML = html; dxFit(box); }
@@ -3358,6 +3387,9 @@
       ];
     homeTabsSync("homeRankings", rankTabs);
     homeTabsSync("homeDestaques", [["destaques-noite", !roundGames], ["seasonPanel", empty("seasonHighlights")]]);
+    // Uma aba só ("Do mês"): o card vira "Destaques do mês" com o mês à direita; com as duas abas, o mês fica acima dos cards.
+    { const single = !!$("homeDestaques").querySelector('[role="tablist"]')?.hidden && !$("seasonPanel").hidden && !$("tabDestMes").hidden;
+      $("homeDestTitle").textContent = single ? "Destaques do mês" : "Destaques"; $("homeDestMonth").hidden = !single; $("seasonHead").hidden = single; }
     $("homeStandings").hidden = !roundGames;
     // Destaques e Classificação lado a lado no PC; se só um aparece, ele ocupa a linha toda.
     $("homeLayout")?.classList.toggle("home-pair-single", $("homeDestaques").hidden !== $("homeStandings").hidden);

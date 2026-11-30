@@ -3145,3 +3145,62 @@ body.light-theme .pzv-c.is-me{background:#FFFBEA;border-color:#F1D88A}
 body.light-theme .pv-wa{border-color:#CFCDC4;background:#fff;color:#141414}
 @media(prefers-reduced-motion:reduce){.pv-opt{transition:none}}
 .pzv-c .pza-nm small{white-space:normal;text-overflow:clip;overflow:visible;line-height:1.15;font-size:10.5px}
+/* ===== Tela principal: Destaques do mês (prévia aprovada pelo dono em 30/11/2026) ===== */
+.dxm-hd{display:flex;justify-content:flex-end;margin:0 0 10px}
+.dxm-hd[hidden],.dxm-month[hidden]{display:none}
+.dxm-month{font:800 12px/1 Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#BDBDB5;white-space:nowrap}
+body.light-theme .dxm-month{color:#5A5A54}
+.home-card-head .dxm-month{margin-left:auto;align-self:center}
+.dxm-partial{display:inline-block;margin-left:6px;padding:3px 8px;border-radius:999px;background:#3a3000;color:#FFD95A;font:800 11px/1.2 Inter,sans-serif;letter-spacing:.04em}
+body.light-theme .dxm-partial{background:#FFF4CC;color:#7A5C00}
+.home-dest .season-highlight-grid{display:block}
+.dxm-grid{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:12px;align-items:stretch}
+.dxm-grid[style*="--cols:1"]{max-width:520px}
+.home-dest .dxm-card{position:relative;overflow:hidden;grid-column:span min(var(--span,1),var(--cols,3));display:flex;flex-direction:column;gap:12px;min-width:0;min-height:44px;padding:16px;border-radius:18px;background:radial-gradient(circle at 100% 0,#ffc40026 0,transparent 45%),#0D0D0D;color:#fff;text-decoration:none;border:1px solid #2a2a2a}
+.home-dest .dxm-card:hover{border-color:transparent;box-shadow:0 0 0 2px #FFC400}
+.home-dest .dxm-card:focus-visible{outline:3px solid #6f8fe8;outline-offset:2px}
+.dxm-k{margin:0;padding-right:96px;font:800 11px/1.3 Inter,sans-serif;letter-spacing:.1em;color:#FFC400;text-transform:uppercase}
+.dxm-card:not(.is-multi) .dxm-k{padding-right:0}
+.dxm-badge{position:absolute;right:14px;top:14px;padding:4px 10px;border-radius:999px;background:#FFC400;color:#141414;font:900 11px/1.2 Inter,sans-serif;letter-spacing:.04em;white-space:nowrap}
+.dxm-who{display:flex;align-items:center;gap:14px;min-width:0}
+.dxm-who .dx-av.is-big{width:76px;height:76px}
+.dxm-who .dx-av.is-big .dx-cr{width:28px;height:28px}
+.dxm-id{display:flex;flex-direction:column;min-width:0;flex:1}
+.dxm-nm{display:block;max-width:100%;font:400 28px/1.1 Anton,sans-serif;letter-spacing:.3px;text-transform:uppercase;white-space:nowrap;overflow:hidden}
+.dxm-team{margin-top:4px;font:600 12px/1.3 Inter,sans-serif;color:#B9B7AE;overflow-wrap:anywhere}
+.dxm-team b{color:#fff;font-weight:700}
+.dxm-card:hover .dxm-nm,.dxm-card:focus-visible .dxm-nm{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+.dxm-num{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:auto;padding-top:12px;border-top:1px solid #2a2a27}
+.dxm-bigs{display:flex;gap:22px}
+.dxm-big b{display:block;font:400 52px/.9 Anton,sans-serif;color:#FFC400}
+.dxm-big small{display:block;margin-top:6px;font:700 12px/1.2 Inter,sans-serif;color:#B9B7AE;letter-spacing:.02em}
+.dxm-pills{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.dxm-pills span{padding:4px 9px;border-radius:999px;background:#1e1e1c;border:1px solid #3a3a35;font:700 12px/1.3 Inter,sans-serif;color:#DCDAD2;white-space:nowrap}
+.dxm-pills b{color:#fff}
+.dxm-empty{margin:10px 0 0;font-size:13px;line-height:1.5;color:#BDBDB5}
+body.light-theme .dxm-empty{color:#5A5A54}
+@media(max-width:760px){
+ .dxm-grid{grid-template-columns:minmax(0,1fr);gap:8px;max-width:none!important}
+ .home-dest .dxm-card{grid-column:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px}
+ .dxm-k{width:100%}
+ .dxm-badge{top:10px;right:10px}
+ .dxm-who{flex:1;gap:10px}
+ .dxm-who .dx-av.is-big{width:56px;height:56px}
+ .dxm-who .dx-av.is-big .dx-cr{width:22px;height:22px}
+ .dxm-nm{font-size:22px}
+ .dxm-num{flex:none;margin:0;padding:0;border:0;flex-direction:column;align-items:flex-end;gap:4px}
+ .dxm-bigs{flex-direction:column;align-items:flex-end;gap:6px}
+ .dxm-big{text-align:right}
+ .dxm-big b{font-size:40px}
+ .dxm-big small{margin-top:3px;font-size:11px}
+ .dxm-pills{display:none}
+}
+.home-dest .dxm-card{container-type:inline-size}
+@container (max-width:300px){
+ .dxm-who{flex-direction:column;align-items:flex-start;gap:10px}
+ .dxm-id{width:100%}
+ .dxm-num{flex-direction:column;align-items:flex-start;gap:10px}
+ .dxm-pills{justify-content:flex-start}
+ .dxm-big small{white-space:nowrap}
+}
+.dxm-nm.is-tie{white-space:normal;overflow:visible;font-size:18px;line-height:1.2}
