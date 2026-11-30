@@ -5167,7 +5167,11 @@
   const CARD_MON = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
   const CARDS = { sig: "", data: null, filter: "all", winnersLoading: false };
   // Níveis pela nota média: Prata < 6,0 · Ouro 6,0–6,9 · Diamante 7,0–7,9 · Elite 8,0–8,9 · Lendário 9,0+.
-  const cardTier = (avg) => (avg >= 9 ? "lend" : avg >= 8 ? "elite" : avg >= 7 ? "dia" : avg >= 6 ? "ouro" : "prata");
+  // Fonte única das faixas (a explicação do fim de #cartas lê daqui).
+  const CARD_TIERS = [["prata", 0, "🥈 Prata"], ["ouro", 6, "🥇 Ouro"], ["dia", 7, "💎 Diamante"], ["elite", 8, "🔮 Elite"], ["lend", 9, "👑 Lendário"]];
+  const cardTier = (avg) => { let t = CARD_TIERS[0][0]; for (const [key, min] of CARD_TIERS) if (avg >= min) t = key; return t; };
+  // Mínimos das cartas e dos especiais (os mesmos usados nas contas).
+  const CARD_MIN_GAMES = 3, CARD_MES_MIN = 3, CARD_CON_MIN = 4, CARD_CON_AVG = 7;
   const cardMon = (key) => CARD_MON[Number(String(key).slice(5, 7)) - 1] || "";
   const cardYear = () => new Date(nowMs()).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 4);
   const cardNowMonth = () => new Date(nowMs()).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
@@ -5210,7 +5214,7 @@
     // uma, vai para o próximo da lista daquela categoria (com os mesmos mínimos).
     const out = {}, used = new Set(), avg = (r) => (r.games ? r.sum / r.games : 0), kAvg = (r) => (r.kGames ? r.kSum / r.kGames : 0), byName = (a, b) => a.name.localeCompare(b.name, "pt-BR");
     const take = (list) => { const r = list.find((x) => !used.has(x.slug)); if (r) used.add(r.slug); return r; };
-    const mes = take([...rows.values()].filter((r) => r.games >= 3).sort((a, b) => avg(b) - avg(a) || b.games - a.games || byName(a, b)));
+    const mes = take([...rows.values()].filter((r) => r.games >= CARD_MES_MIN).sort((a, b) => avg(b) - avg(a) || b.games - a.games || byName(a, b)));
     if (mes) out.mes = { type: "mes", key, partial, slug: mes.slug, name: mes.name, ovr: Math.round(avg(mes) * 10), hl: [fmt1(avg(mes)), "NOTA MÉDIA NO MÊS"] };
     // Artilheiro: mesma contagem do Artilheiro do mês (Modo Liga, sem gol contra); empate: menos jogos, depois maior nota.
     const goals = new Map();
@@ -5222,7 +5226,7 @@
     if (gk) out.gk = { type: "gk", key, partial, slug: gk.slug, name: gk.name, ovr: Math.round(kAvg(gk) * 10), keeper: true,
       hl: gk.clean ? [String(gk.clean), gk.clean === 1 ? "JOGO SEM SOFRER" : "JOGOS SEM SOFRER"] : [cardDec(gk.conceded, gk.kGames, 1), "SOFRIDOS POR JOGO"] };
     const sd = (r) => { const m = avg(r); return Math.sqrt(r.scores.reduce((sum, x) => sum + (x - m) ** 2, 0) / r.scores.length); };
-    const con = take([...rows.values()].filter((r) => r.games >= 4 && avg(r) >= 7).sort((a, b) => sd(a) - sd(b) || b.games - a.games || avg(b) - avg(a) || byName(a, b)));
+    const con = take([...rows.values()].filter((r) => r.games >= CARD_CON_MIN && avg(r) >= CARD_CON_AVG).sort((a, b) => sd(a) - sd(b) || b.games - a.games || avg(b) - avg(a) || byName(a, b)));
     if (con) out.con = { type: "con", key, partial, slug: con.slug, name: con.name, ovr: Math.round(avg(con) * 10), hl: ["±" + fmt1(sd(con)), con.games + (con.games === 1 ? " JOGO SEM CAIR" : " JOGOS SEM CAIR")] };
     return out;
   }
@@ -5247,7 +5251,7 @@
     const players = [], waiting = [], bySlug = new Map();
     for (const r of rows.values()) {
       const rosterName = (state.roster || []).find((n) => pSlug(n) === r.slug), isKeeper = keeper(rosterName || r.name) || r.kGames > r.games - r.kGames;
-      const eligible = isKeeper ? r.kGames >= MIN_KEEPER_GAMES : r.games >= 3;
+      const eligible = isKeeper ? r.kGames >= MIN_KEEPER_GAMES : r.games >= CARD_MIN_GAMES;
       const mvp = winners.filter((w) => pSlug(w.name) === r.slug).length;
       // Selo: a conquista mais recente (craque da noite, artilheiro/goleiro/especial de mês fechado, campeão da Super Liga).
       const badges = [];
@@ -5479,9 +5483,30 @@
         '<div class="cards-filters" role="group" aria-label="Filtrar cartas">' + CARD_FILTERS.map(([key, label]) => '<button type="button" class="cards-filter' + (f === key ? " is-on" : "") + '" data-cards-filter="' + key + '" aria-pressed="' + (f === key) + '">' + label + "</button>").join("") + "</div>" +
         cardsListHtml(list, slot) + "</section>" +
         (data.waiting.length ? '<section class="cards-wait" aria-labelledby="cardsWaitTitle"><h3 id="cardsWaitTitle">Ainda sem carta (menos de 3 jogos)</h3><p>A carta aparece depois do 3º jogo oficial (goleiro: 3 jogos no gol).</p><ul>' + data.waiting.map((c) => "<li>" + plink(c.name, displayName(c.name) + " · " + c.games + (c.games === 1 ? " jogo" : " jogos")) + "</li>").join("") + "</ul></section>" : "")) +
-      '<section class="cards-legend" aria-label="Como funcionam as cartas"><div><b>🥈 Prata</b>Nota média abaixo de 6,0. A carta de entrada: todo mundo com 3 jogos oficiais ganha uma.</div><div><b>🥇 Ouro (6,0 a 6,9)</b>Dourada clássica, com brilho passando.</div><div><b>💎 Diamante (7,0 a 7,9)</b>Azul gelo com facetas de cristal, moldura girando e estrelinhas.</div><div><b>🔮 Elite (8,0 a 8,9)</b>Roxa: moldura holográfica, brilho roxo forte e reflexo de figurinha rara.</div><div><b>👑 Lendário (9,0+)</b>Preta com coroa, moldura arco-íris girando rápido, fundo em movimento e nome dourado. Raríssima.</div>' +
-      '<div><b>⭐ Jogador do mês</b>Maior nota média do mês (mínimo 3 jogos). Ouro vibrante com raios de sol. Carta grande, no topo.</div><div><b>🔥 Artilheiro do mês</b>Mais gols no mês (empate: menos jogos, depois maior nota). Fogo vivo. Carta grande, no topo.</div><div><b>🧤 Goleiro do mês</b>Melhor goleiro do mês (mínimo 3 jogos no gol). Verde.</div><div><b>📈 Constância</b>Menor variação de nota no mês, com 4 jogos ou mais e média 7,0+. Azul Skalama.</div></section></div>';
+      cardsLegendHtml() + "</div>";
     cardsAfterRender(box);
+  }
+  // "Como funcionam as cartas" (prévia aprovada pelo dono em 30/11/2026): pílulas de mínimos, régua de níveis e os 4 especiais.
+  // Tudo lido das constantes (CARD_TIERS, CARD_MIN_GAMES, MIN_KEEPER_GAMES, CARD_MES_MIN, CARD_CON_MIN, CARD_CON_AVG). Nada anima aqui.
+  function cardsLegendHtml() {
+    const games = (n, one, many) => n + " " + (n === 1 ? one : many);
+    const span = (k) => (CARD_TIERS[k + 1] ? CARD_TIERS[k + 1][1] : 10) - CARD_TIERS[k][1];
+    const range = (k) => { const min = CARD_TIERS[k][1], next = CARD_TIERS[k + 1]?.[1]; return k === 0 ? "abaixo de " + fmt1(next) : next === undefined ? fmt1(min) + " ou mais" : fmt1(min) + " a " + fmt1(next - 0.1); };
+    const cols = CARD_TIERS.map((_, k) => span(k) + "fr").join(" ");
+    const scale = '<div class="cl-scale" aria-hidden="true" style="grid-template-columns:' + cols + '">' + CARD_TIERS.map(([key]) => '<i class="t-' + key + '"></i>').join("") + "</div>" +
+      '<div class="cl-ticks" aria-hidden="true" style="grid-template-columns:' + cols + '">' + CARD_TIERS.map(([, min], k) => "<span>" + (k === 0 ? "0" : fmt1(min) + (k === CARD_TIERS.length - 1 ? "+" : "")) + "</span>").join("") + "</div>";
+    const levels = '<ul class="cl-lv">' + CARD_TIERS.map(([key, , label], k) => '<li class="cl-it t-' + key + '"><span class="cl-chip" aria-hidden="true"></span><div><b>' + label + '</b><span class="cl-rng">' + range(k) + "</span></div></li>").join("") + "</ul>";
+    const rules = {
+      mes: "Maior nota média do mês (mínimo " + games(CARD_MES_MIN, "jogo", "jogos") + ").",
+      art: "Mais gols. Empate: menos jogos, depois maior nota.",
+      gk: "Melhor nota no gol (mínimo " + games(MIN_KEEPER_GAMES, "jogo", "jogos") + " no gol).",
+      con: "Nota mais regular: " + games(CARD_CON_MIN, "jogo", "jogos") + " ou mais e média " + fmt1(CARD_CON_AVG) + "+.",
+    };
+    const specials = '<ul class="cl-sp">' + CARD_SP_ORDER.map((type) => '<li class="cl-it s-' + type + '"><span class="cl-emb" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">' + CARD_EMB[type] + "</svg></span><div><b>" + CARD_SP[type][0] + "</b><p>" + rules[type] + "</p></div></li>").join("") + "</ul>";
+    return '<section class="cards-legend" aria-labelledby="clTitle"><div class="cl-block"><h3 class="cl-h" id="clTitle">Como funcionam <span>as cartas</span></h3>' +
+      '<ul class="cl-min"><li>Carta a partir de <b>' + games(CARD_MIN_GAMES, "jogo oficial", "jogos oficiais") + "</b></li><li>Goleiro: <b>" + games(MIN_KEEPER_GAMES, "jogo", "jogos") + " no gol</b></li><li>Nível pela <b>nota média</b> da temporada</li></ul></div>" +
+      '<div class="cl-block"><h4 class="cl-h">Níveis</h4><p class="cl-sub">Pela nota média da temporada.</p>' + scale + levels + "</div>" +
+      '<div class="cl-block"><h4 class="cl-h">Especiais <span>do mês</span></h4><p class="cl-sub">Saem todo mês e aparecem no topo da coleção. O mês atual é parcial até fechar.</p>' + specials + "</div></section>";
   }
   function cardsListHtml(list, slot) {
     return list.length ? '<div class="cards-grid cards-all" data-kmax="1"' + cardKStyle("cards-all") + ">" + list.map(slot).join("") + "</div>" : '<p class="cards-empty">Nenhuma carta neste filtro.</p>';

@@ -2634,9 +2634,6 @@ body.light-theme .pzp-note{color:#5a5a54}
 .cards-wait ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 .cards-wait li{font-size:13px;font-weight:700;padding:6px 10px;border-radius:99px;background:#262626}
 .cards-wait a.plink{color:#fff}
-.cards-legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
-.cards-legend div{padding:14px;border:1px solid #2a2a2a;border-radius:14px;background:#161616;font-size:13px;line-height:1.55;color:#d6d6cd}
-.cards-legend b{display:block;margin-bottom:4px;font-size:14px;color:#fff}
 body.pv-standalone .cards-page{margin:-14px -12px 0}
 /* perfil */
 .pf-cardbox{display:flex;flex-direction:column;align-items:center;gap:14px;margin:0 0 16px;padding:18px 12px;border-radius:24px;background:#0D0D0D;background-image:radial-gradient(ellipse at 50% 0,#3b2e00 0,transparent 60%)}
@@ -3204,3 +3201,41 @@ body.light-theme .dxm-empty{color:#5A5A54}
  .dxm-big small{white-space:nowrap}
 }
 .dxm-nm.is-tie{white-space:normal;overflow:visible;font-size:18px;line-height:1.2}
+
+/* ===== #cartas: "Como funcionam as cartas" (prévia aprovada pelo dono em 30/11/2026; nada anima, sem filter) ===== */
+.cards-legend{display:grid;gap:28px;margin-top:8px;color:#fff}
+.cl-h{margin:0 0 4px;font:900 24px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#fff}
+.cl-h span{color:#FFC400}
+.cl-sub{margin:0 0 14px;color:#B9B7AE;font-size:13px;line-height:1.45}
+.cl-min{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0;padding:0;list-style:none}
+.cl-min li{padding:6px 10px;border-radius:999px;background:#151514;border:1px solid #2a2a27;font-size:12.5px;color:#C9C7BF}
+.cl-min b{color:#fff}
+.cl-scale{display:grid;gap:3px;height:12px;margin:4px 0 6px;border-radius:999px;overflow:hidden}
+.cl-scale i{display:block}
+.cl-scale .t-prata{background:#9a9a92}.cl-scale .t-ouro{background:#E0A800}.cl-scale .t-dia{background:#6fd3ec}.cl-scale .t-elite{background:#8b5cf6}
+.cl-scale .t-lend{background:linear-gradient(90deg,#ff4d4d,#ffc400,#3dba6e,#4d8bff,#b84dff)}
+.cl-ticks{display:grid;margin-bottom:16px;font:700 11px Inter,sans-serif;color:#9A9A92}
+.cl-ticks span{padding-left:4px;border-left:1px solid #3a3a35}
+.cl-ticks span:first-child{padding:0;border:0}
+.cl-lv,.cl-sp{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.cl-lv{grid-template-columns:repeat(5,minmax(0,1fr))}
+.cl-sp{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:980px){.cl-lv{grid-template-columns:repeat(3,minmax(0,1fr))}.cl-sp{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.cl-lv,.cl-sp{grid-template-columns:minmax(0,1fr)}}
+.cl-it{position:relative;overflow:hidden;display:flex;align-items:flex-start;gap:12px;padding:14px 14px 14px 18px;border-radius:14px;background:#151514;border:1px solid #2a2a27}
+.cl-it::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.cl-lv .cl-it{align-items:center}
+.cl-it b{display:block;font:900 18px/1.05 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#fff}
+.cl-it p{margin:4px 0 0;color:#C9C7BF;font-size:13px;line-height:1.45}
+.cl-chip{flex:none;width:38px;height:62px;clip-path:polygon(0 0,100% 0,100% 82%,50% 100%,0 82%);background:var(--g);box-shadow:inset 0 0 0 2px #ffffff22}
+.cl-rng{display:inline-block;margin-top:5px;padding:2px 8px;border-radius:999px;background:#ffffff12;font:800 11.5px Inter,sans-serif;color:#fff}
+.cl-it.t-prata{--c:#9a9a92;--g:linear-gradient(160deg,#e9e9e4,#8f8f88)}
+.cl-it.t-ouro{--c:#E0A800;--g:linear-gradient(160deg,#ffe48a,#b98c00)}
+.cl-it.t-dia{--c:#6fd3ec;--g:linear-gradient(160deg,#e6fbff,#5cc4e0 60%,#2a8fb0)}
+.cl-it.t-elite{--c:#8b5cf6;--g:linear-gradient(160deg,#d9c6ff,#7c3aed 55%,#3b0f8a)}
+.cl-it.t-lend{--c:#FFD700;--g:linear-gradient(160deg,#3a0014,#120006)}
+.cl-it.t-lend .cl-chip{box-shadow:inset 0 0 0 2px #FFD700}
+.cl-it.t-lend b{color:#FFD700}
+.cl-emb{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#0B0B0B;color:var(--c);box-shadow:0 0 0 2px var(--c)}
+.cl-emb svg{width:24px;height:24px}
+.cl-it.s-mes{--c:#FFC400}.cl-it.s-art{--c:#FF6A2B}.cl-it.s-gk{--c:#3DBA6E}.cl-it.s-con{--c:#7A9BFF}
