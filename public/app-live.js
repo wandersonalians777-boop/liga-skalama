@@ -3685,8 +3685,94 @@
   const pvForgetMe = () => { try { localStorage.removeItem(PV_ME_KEY); } catch {} };
   // Aparelho que lembra: "Você é FULANO" + só o PIN. É só comodidade; a segurança está no PIN e no link pessoal.
   function pvMeBlock(id, me, prefix) {
-    return '<div class="pv-me"><p class="pv-me-name">Você é <b>' + escapeHtml(displayName(me)) + '</b></p><button type="button" class="pv-switch" data-pv-switch="' + prefix + '">Não é você? Trocar</button></div>' +
+    return '<div class="pv-me">' + pvAvatar(me, 48) + '<div class="pv-me-t"><small>Você é</small><b>' + escapeHtml(displayName(me)) + '</b></div><div class="pv-me-links">' +
+      '<button type="button" class="pv-link" data-pv-switch="' + prefix + '">Não é você?</button><button type="button" class="pv-link" data-nm-open="' + escapeHtml(me) + '">✎ Editar nome</button></div></div>' +
       '<input type="hidden" id="' + id + '" value="' + escapeHtml(me) + '">';
+  }
+  // Avatar redondo (foto fixa/banco ou silhueta), ligado pelo nome original do elenco.
+  function pvAvatar(name, size) {
+    const photo = name ? cardPhotoUrl(pSlug(name)) : "", wh = PLAYER_PHOTO_SIZE[photo] || [400, 400];
+    return '<span class="pv-av" style="--s:' + size + 'px" aria-hidden="true">' + (photo ? '<img src="' + escapeHtml(photo) + '" alt="" loading="lazy" decoding="async" width="' + wh[0] + '" height="' + wh[1] + '">' : DX_SIL) + "</span>";
+  }
+  // ----- Campo único de nome (presença e votação): combobox com até 6 sugestões -----
+  // O estado fica em PVC (não no DOM): a leitura a cada poucos segundos não apaga o que foi digitado.
+  const PVC = { pz: { q: "", open: false, active: -1, pick: "", names: [] }, vt: { q: "", open: false, active: -1, pick: "", names: [] } };
+  const pvFold = (text) => pvNorm(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  function pvComboMatches(k) {
+    const c = PVC[k], q = pvFold(c.q.trim());
+    return q ? c.names.filter((n) => pvFold(displayName(n.name)).includes(q) || pvFold(n.name).includes(q)).slice(0, 6) : [];
+  }
+  function pvComboOptsHtml(k) {
+    const c = PVC[k], list = pvComboMatches(k);
+    if (!c.q.trim()) return "";
+    if (!list.length) return '<li class="pv-opt is-none" role="option" aria-disabled="true" aria-selected="false" id="' + k + 'OptNone">Nenhum nome com “' + escapeHtml(c.q.trim()) + "”.</li>";
+    return list.map((n, i) => {
+      const off = n.has_pin === false;
+      return '<li role="option" id="' + k + "Opt" + i + '" class="pv-opt' + (off ? " is-off" : "") + (i === c.active ? " is-active" : "") + '" aria-selected="' + (i === c.active) + '"' + (off ? ' aria-disabled="true"' : "") + ' data-pv-opt="' + k + '" data-name="' + escapeHtml(n.name) + '">' +
+        pvAvatar(n.name, 32) + '<span class="pv-opt-t">' + escapeHtml(displayName(n.name)) + pvKeeperBadge(n.keeper) + "</span>" + (off ? "<small>peça seu link ao organizador</small>" : "") + "</li>";
+    }).join("");
+  }
+  function pvComboHtml(k, label) {
+    const c = PVC[k], open = c.open && !!c.q.trim();
+    return '<label class="pv-label" for="' + k + 'Q">' + label + '</label><div class="pv-combo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
+      '<input id="' + k + 'Q" type="search" class="pv-q" role="combobox" aria-autocomplete="list" aria-expanded="' + open + '" aria-controls="' + k + 'Sug" autocomplete="off" autocapitalize="characters" enterkeyhint="done" placeholder="Digite seu nome" value="' + escapeHtml(c.q) + '" data-pv-combo="' + k + '"' + (open && c.active >= 0 ? ' aria-activedescendant="' + k + "Opt" + c.active + '"' : "") + "></div>" +
+      '<ul class="pv-sug" id="' + k + 'Sug" role="listbox" aria-label="Nomes do elenco"' + (open ? "" : " hidden") + ">" + pvComboOptsHtml(k) + "</ul>";
+  }
+  function pvComboRefresh(k) {
+    const input = $(k + "Q"), ul = $(k + "Sug");
+    if (!input || !ul) return;
+    const c = PVC[k], open = c.open && !!c.q.trim();
+    ul.innerHTML = pvComboOptsHtml(k); ul.hidden = !open;
+    input.setAttribute("aria-expanded", String(open));
+    const opt = open && c.active >= 0 ? $(k + "Opt" + c.active) : null;
+    if (opt) { input.setAttribute("aria-activedescendant", opt.id); opt.scrollIntoView?.({ block: "nearest" }); } else input.removeAttribute("aria-activedescendant");
+  }
+  function pvComboMove(k, dir) {
+    const list = pvComboMatches(k), c = PVC[k];
+    if (!list.some((n) => n.has_pin !== false)) { c.active = -1; return; }
+    let i = c.active;
+    for (let step = 0; step < list.length; step++) { i = (i + dir + list.length) % list.length; if (list[i].has_pin !== false) break; }
+    c.active = i;
+  }
+  function pvComboPick(k, name) {
+    const n = PVC[k].names.find((x) => x.name === name);
+    if (!n || n.has_pin === false) return;
+    Object.assign(PVC[k], { pick: name, q: "", open: false, active: -1 });
+    if (k === "pz") { PZ.formSig = ""; PZ.msg = ""; renderPresence(); document.querySelector("#pzPin input")?.focus(); }
+    else { VT.formSig = ""; VT.cand = ""; VT.msg = ""; renderVoting(); document.querySelector("#vtPin input")?.focus(); }
+  }
+  document.addEventListener("input", (event) => {
+    const input = event.target.closest?.("[data-pv-combo]");
+    if (!input) return;
+    const k = input.dataset.pvCombo, c = PVC[k];
+    c.q = input.value; c.open = true; c.active = -1; pvComboMove(k, 1);
+    pvComboRefresh(k);
+  });
+  document.addEventListener("keydown", (event) => {
+    const input = event.target.closest?.("[data-pv-combo]");
+    if (!input) return;
+    const k = input.dataset.pvCombo, c = PVC[k];
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (!c.open) c.open = true; pvComboMove(k, event.key === "ArrowDown" ? 1 : -1); pvComboRefresh(k); }
+    else if (event.key === "Enter") { const n = pvComboMatches(k)[c.active]; if (c.open && n) { event.preventDefault(); pvComboPick(k, n.name); } }
+    else if (event.key === "Escape") { if (c.open && c.q.trim()) { event.preventDefault(); event.stopPropagation(); c.open = false; c.active = -1; pvComboRefresh(k); } }
+  });
+  document.addEventListener("mousedown", (event) => { if (event.target.closest?.("[data-pv-opt]")) event.preventDefault(); });
+  document.addEventListener("click", (event) => {
+    const opt = event.target.closest?.("[data-pv-opt]");
+    if (opt && !opt.classList.contains("is-off")) pvComboPick(opt.dataset.pvOpt, opt.dataset.name);
+  });
+  document.addEventListener("focusout", (event) => {
+    const input = event.target.closest?.("[data-pv-combo]");
+    if (!input) return;
+    setTimeout(() => { const k = input.dataset.pvCombo; if (document.activeElement !== input && PVC[k].open) { PVC[k].open = false; pvComboRefresh(k); } }, 150);
+  });
+  // Re-desenhar um formulário sem perder o PIN já digitado nem o foco.
+  function pvKeepForm(el, html, pinId) {
+    const pin = pvPinValue(pinId), focusId = el.contains(document.activeElement) ? document.activeElement.id || "" : "", pinIdx = document.activeElement?.closest?.("#" + pinId) ? [...document.querySelectorAll("#" + pinId + " input")].indexOf(document.activeElement) : -1;
+    el.innerHTML = html;
+    document.querySelectorAll("#" + pinId + " input").forEach((input, i) => { input.value = pin[i] || ""; });
+    if (pinIdx >= 0) document.querySelectorAll("#" + pinId + " input")[pinIdx]?.focus();
+    else if (focusId && $(focusId)) { const f = $(focusId); f.focus(); if (f.matches?.("input[type=search]")) try { f.setSelectionRange(f.value.length, f.value.length); } catch {} }
   }
   function pvDate(key) { const d = key ? new Date(key + "T12:00:00") : null; return d && Number.isFinite(d.getTime()) ? d : null; }
   function pvWeekday(key) { const d = pvDate(key); return d ? d.toLocaleDateString("pt-BR", { weekday: "long" }).split("-")[0].toUpperCase() : ""; }
@@ -3756,46 +3842,73 @@
     if (!box) return;
     if (!shared || !client) { box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Lista de presença", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><article class="pv-card"><p class="pv-kicker">CONVOCAÇÃO SKALAMA</p><p class="pv-empty">A lista de presença precisa de internet e do banco compartilhado.</p></article></div>'; return; }
     const data = PZ.data, round = data?.round, roster = data?.roster || [];
-    if (!box.querySelector(".pv-wrap")) box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Lista de presença", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><article class="pv-card" id="pzCard" aria-live="polite"></article><section class="pv-panel" id="pzForm" aria-labelledby="pzFormTitle"></section><section class="pv-panel" id="pzLists" aria-label="Lista de presença"></section><div class="pv-namebox" id="pzNameBox"></div></div>';
-    if (PZ.invite) { pzRenderInvite(); $("pzNameBox").innerHTML = ""; $("pzNameBox").dataset.html = ""; return; }
-    // "✎ Editar meu nome": quem o aparelho lembra já vem escolhido; senão escolhe na janela.
-    {
-      const meR = (data?.roster || []).find((r) => pvNorm(r.name) === pvNorm(pvMe()) && r.has_pin);
-      const html = data ? '<button type="button" class="pv-switch nm-open" data-nm-open="' + escapeHtml(meR ? meR.name : "") + '">✎ Editar meu nome</button>' : "";
-      if ($("pzNameBox").dataset.html !== html) { $("pzNameBox").dataset.html = html; $("pzNameBox").innerHTML = html; } // não recria o botão a cada atualização
-    }
-    const counts = data?.counts || { in: 0, wait: 0 }, left = round ? Math.max(0, round.slots - counts.in) : 0;
-    $("pzCard").innerHTML = '<p class="pv-kicker">CONVOCAÇÃO SKALAMA</p>' + (!data ? '<p class="pv-empty">Carregando…</p>' : !round ? '<p class="pv-empty">Ainda não tem lista aberta. Quando o organizador abrir, ela aparece aqui.</p>' :
-      '<p class="pv-day">' + escapeHtml(pvWeekday(round.round_key)) + '</p><p class="pv-date">' + escapeHtml(pvDayMonth(round.round_key)) + "</p>" +
-      '<p class="pv-where">' + escapeHtml([round.start_time ? round.start_time.replace(":", "h") : "", round.venue || ""].filter(Boolean).join(" · ")) + "</p>" +
-      '<p class="pv-count"><strong>' + counts.in + " de " + round.slots + "</strong> confirmados · " + (left ? left + (left === 1 ? " vaga" : " vagas") : "lista cheia") + (counts.wait ? " · " + counts.wait + " na espera" : "") + "</p>" +
-      '<div class="pv-bar" role="progressbar" aria-label="Vagas preenchidas" aria-valuemin="0" aria-valuemax="' + round.slots + '" aria-valuenow="' + counts.in + '"><i style="width:' + Math.min(100, (counts.in / round.slots) * 100) + '%"></i></div>' +
-      '<p class="pv-state ' + (round.open ? "is-open" : "is-closed") + '">' + (round.open ? "Lista aberta até o horário do jogo" : "Lista fechada") + "</p>" + pzMineHtml(round, data.players || []));
-    // Formulário: só redesenha quando o elenco ou a lista mudam de aberta/fechada (não apaga o PIN digitado).
-    const meRow = roster.find((r) => pvNorm(r.name) === pvNorm(pvMe()));
-    const meStatus = meRow ? (data?.players || []).find((p) => pvNorm(p.name) === pvNorm(meRow.name))?.status || "" : "";
-    const sig = JSON.stringify([roster.map((r) => r.name + (r.has_pin ? "+" : "-")), !!round, round?.open, round?.round_key, meRow?.name || "", meStatus]);
+    if (!box.querySelector(".pv-wrap")) box.innerHTML = backBarHtml({ label: "Ir para o site", where: "Lista de presença", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap"><div id="pzCard"></div><section class="pv-panel pzv-act" id="pzForm" aria-labelledby="pzFormTitle"></section><section class="pv-panel pzv-lists" id="pzLists" aria-label="Lista de presença"></section><div class="pv-foot" id="pzFoot"></div></div>';
+    if (PZ.invite) { pzRenderInvite(); $("pzFoot").innerHTML = ""; return; }
+    const players = data?.players || [], confirmed = players.filter((p) => p.status === "in"), waiting = players.filter((p) => p.status === "wait");
+    // Cabeçalho preto (mesmo visual do painel do organizador e da lista pública).
+    const head = !data ? '<article class="pv-card"><p class="pv-kicker">CONVOCAÇÃO SKALAMA</p><p class="pv-empty">Carregando…</p></article>'
+      : !round ? '<article class="pv-card"><p class="pv-kicker">CONVOCAÇÃO SKALAMA</p><p class="pv-empty">Ainda não tem lista aberta. Quando o organizador abrir, ela aparece aqui.</p></article>'
+      : '<div class="pza pzv-head">' + pzaHeadHtml(round.round_key, round, confirmed, waiting, "h1") + "</div>";
+    if ($("pzCard").dataset.html !== head) { $("pzCard").dataset.html = head; $("pzCard").innerHTML = head; }
+    // Quem é: o aparelho que lembra (skalama-me) manda; senão o nome escolhido no campo (ainda sem PIN conferido).
+    PVC.pz.names = roster;
+    if (PVC.pz.pick && !roster.some((r) => r.name === PVC.pz.pick)) PVC.pz.pick = "";
+    const meRow = roster.find((r) => pvNorm(r.name) === pvNorm(pvMe())), pickRow = !meRow && PVC.pz.pick ? roster.find((r) => r.name === PVC.pz.pick) : null;
+    const mine = meRow ? players.find((p) => pvNorm(p.name) === pvNorm(meRow.name)) : null, meStatus = mine?.status || "";
+    const sig = JSON.stringify([roster.map((r) => r.name + (r.has_pin ? "+" : "-")), !!round, round?.open, round?.round_key, meRow?.name || "", pickRow?.name || ""]);
     if (PZ.formSig !== sig) {
       PZ.formSig = sig;
-      const pinAndGo = '<p class="pv-label" id="pzPinLabel">PIN (4 números)</p>' + pvPinHtml("pzPin") +
-        '<div class="pv-actions"><button type="button" class="pv-btn pv-green" data-pz-go="1">✓ Vou jogar</button><button type="button" class="pv-btn pv-white" data-pz-go="0">' + (meStatus === "wait" ? "Sair da lista de espera" : "Não vou desta vez") + "</button></div>";
-      const who = meRow && meRow.has_pin ? pvMeBlock("pzName", meRow.name, "pz") + pinAndGo
+      const pin = '<p class="pv-label" id="pzPinLabel">PIN (4 números)</p>' + pvPinHtml("pzPin");
+      const who = !round?.open ? ""
+        : meRow && meRow.has_pin ? pvMeBlock("pzName", meRow.name, "pz") + pin
         : meRow ? pvMeBlock("pzNameNo", meRow.name, "pz") + '<p class="pv-hint pv-warn">Você ainda não tem PIN. Peça seu link pessoal ao organizador para criar.</p>'
-        : pvNameField("pzName", roster, "") + pinAndGo + '<p class="pv-hint">Primeira vez? Peça seu link pessoal ao organizador para criar o PIN.</p>';
-      $("pzForm").innerHTML = !round ? "" : '<h2 class="pv-h" id="pzFormTitle">' + (round.open ? "Confirme sua presença" : "Lista fechada") + "</h2>" +
-        (round.open ? who : '<p class="pv-hint">Só o organizador pode mudar a lista agora.</p>') +
-        '<p class="pv-msg" id="pzMsg" role="status" aria-live="polite"></p>' +
-        '<div class="pv-share"><a class="pv-btn pv-wa" id="pzWa" target="_blank" rel="noopener">Compartilhar no WhatsApp</a></div>';
+        : pickRow ? pvMeBlock("pzName", pickRow.name, "pz") + pin
+        : pvComboHtml("pz", "Quem é você?") + '<input type="hidden" id="pzName" value="">' + pin;
+      pvKeepForm($("pzForm"), !round ? "" : '<div id="pzMine" aria-live="polite"></div><h2 class="pv-h pzv-title" id="pzFormTitle"></h2>' + who + '<div class="pzv-actions" id="pzAct"></div>' +
+        '<p class="pv-msg" id="pzMsg" role="status" aria-live="polite"></p>' + (!pvMe() && round.open ? '<p class="pv-hint">Primeira vez? Peça seu link pessoal ao organizador para criar o PIN.</p>' : ""), "pzPin");
+      ["pzMine", "pzAct"].forEach((id) => { if ($(id)) $(id).dataset.html = ""; });
     }
-    if ($("pzWa")) $("pzWa").href = "https://wa.me/?text=" + encodeURIComponent(pvInviteText(round));
+    if (round) {
+      const mineHtml = pzMineHtml(round, players);
+      if ($("pzMine") && $("pzMine").dataset.html !== mineHtml) { $("pzMine").dataset.html = mineHtml; $("pzMine").innerHTML = mineHtml; }
+      if ($("pzFormTitle")) $("pzFormTitle").textContent = !round.open ? "Lista fechada" : meStatus ? "Mudou de ideia?" : "Confirme sua presença";
+      // Botão principal conforme a situação (o resultado de verdade continua vindo do banco).
+      const full = confirmed.length >= round.slots || waiting.length > 0, dis = PZ.busy ? " disabled" : "";
+      const act = !round.open ? '<p class="pv-hint">Só o organizador pode mudar a lista agora. Fale com o organizador.</p>'
+        : meRow && !meRow.has_pin ? ""
+        : meStatus === "in" ? '<button type="button" class="pv-btn pv-out" data-pz-go="0"' + dis + ">Não vou mais (liberar minha vaga)</button>"
+        : meStatus === "wait" ? '<button type="button" class="pv-btn pv-out" data-pz-go="0"' + dis + ">Sair da lista de espera</button>"
+        : (full ? '<p class="pv-full">A lista está completa. Você entra na <b>espera como ' + (waiting.length + 1) + "º</b> e é chamado se alguém sair.</p>" : "") +
+          '<button type="button" class="pv-btn ' + (full ? "pv-orange" : "pv-green") + ' pzv-go" data-pz-go="1"' + dis + ">" + (full ? "Entrar na lista de espera" : "✓ Vou jogar") + "</button>" +
+          '<button type="button" class="pv-skip" data-pz-go="0"' + dis + ">Não vou desta vez</button>";
+      if ($("pzAct") && $("pzAct").dataset.html !== act) { $("pzAct").dataset.html = act; $("pzAct").innerHTML = act; }
+    }
     if ($("pzMsg")) { $("pzMsg").textContent = PZ.msg; $("pzMsg").className = "pv-msg" + (PZ.tone ? " is-" + PZ.tone : ""); }
-    box.querySelectorAll("[data-pz-go]").forEach((button) => { button.disabled = PZ.busy; });
-    const me = pvNorm($("pzName")?.value || pvMe()), players = data?.players || [];
-    const row = (p, i) => '<li class="' + (pvNorm(p.name) === me && me ? "is-me" : "") + '"><span class="pv-n">' + (i + 1) + '</span><span class="pv-name">' + escapeHtml(displayName(p.name)) + pvKeeperBadge(p.keeper) + (pvNorm(p.name) === me && me ? ' <em class="pv-you">você</em>' : "") + "</span></li>";
-    const confirmed = players.filter((p) => p.status === "in"), waiting = players.filter((p) => p.status === "wait");
-    $("pzLists").innerHTML = !round ? "" : '<h2 class="pv-h">CONFIRMADOS (' + confirmed.length + "/" + round.slots + ")</h2>" + (confirmed.length ? '<ol class="pv-list">' + confirmed.map(row).join("") + "</ol>" : '<p class="pv-hint">Ninguém confirmou ainda. Seja o primeiro!</p>') +
-      (waiting.length ? '<h2 class="pv-h pv-wait-h">LISTA DE ESPERA</h2><p class="pv-hint">Se alguém confirmado desistir, o primeiro da espera entra sozinho.</p><ol class="pv-list pv-wait">' + waiting.map(row).join("") + "</ol>" : "");
+    // Listas em cartões: número, avatar, nome que diminui até caber, selo G; o próprio jogador em destaque.
+    const meKey = meRow ? pvNorm(meRow.name) : "";
+    const card = (p, i, wait) => {
+      const you = !!meKey && pvNorm(p.name) === meKey, sub = wait ? (you ? "você · " : "") + (i === 0 ? "próximo a entrar" : "espera nº " + (i + 1)) : you ? "você" : "";
+      return '<li class="pza-card pzv-c ' + (wait ? "is-wait" : "is-ok") + (you ? " is-me" : "") + '"><span class="pza-n">' + (i + 1) + "</span>" + pvAvatar(p.name, 30) + '<span class="pza-nm"><span class="pza-nm-t pzv-fit">' + escapeHtml(displayName(p.name)) + "</span>" + (sub ? "<small>" + sub + "</small>" : "") + "</span>" + (p.keeper ? '<b class="pza-gk" title="Goleiro" aria-label="goleiro">G</b>' : "") + "</li>";
+    };
+    const lists = !round ? "" : '<div class="pza-sh"><h2 class="pzv-h">Confirmados</h2><span class="pza-tag is-ok">' + confirmed.length + " de " + round.slots + "</span></div>" +
+      (confirmed.length ? '<ol class="pza-cards pzv-cards">' + confirmed.map((p, i) => card(p, i, false)).join("") + "</ol>" : '<p class="pv-hint">Ninguém confirmou ainda. Seja o primeiro!</p>') +
+      (waiting.length ? '<div class="pza-waitsec"><div class="pza-sh"><h2 class="pzv-h">Lista de espera</h2><span class="pza-tag is-wait">' + waiting.length + ' na espera</span></div><p class="pv-hint">Se alguém confirmado desistir, o primeiro da espera entra sozinho.</p><ol class="pza-cards pzv-cards">' + waiting.map((p, i) => card(p, i, true)).join("") + "</ol></div>" : "");
+    if ($("pzLists").dataset.html !== lists) { $("pzLists").dataset.html = lists; $("pzLists").innerHTML = lists; pvFitNames($("pzLists")); }
+    const foot = round ? '<a class="pv-btn pv-wa" id="pzWa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(pvInviteText(round)) + '"><i aria-hidden="true"></i>Mandar a lista no WhatsApp</a>' : "";
+    if ($("pzFoot").dataset.html !== foot) { $("pzFoot").dataset.html = foot; $("pzFoot").innerHTML = foot; }
   }
+  // Nome inteiro numa linha nos cartões: 12,5px até 9,5px (medido uma vez por nome e largura).
+  const PV_FIT = new Map();
+  function pvFitNames(root) {
+    root?.querySelectorAll(".pzv-fit").forEach((el) => {
+      if (!el.offsetParent) return;
+      const room = el.clientWidth, key = el.textContent + "|" + room;
+      let size = PV_FIT.get(key);
+      if (size === undefined) { size = 12.5; el.style.fontSize = size + "px"; while (el.scrollWidth > room + 0.5 && size > 9.5) { size -= 0.5; el.style.fontSize = size + "px"; } PV_FIT.set(key, size); }
+      el.style.fontSize = size + "px";
+    });
+  }
+  window.addEventListener("resize", () => { if ($("pzLists")) pvFitNames($("pzLists")); });
   // Situação de quem o aparelho lembra: confirmado, "Abriu vaga" (veio da espera) ou posição na espera.
   const PZ_PROMOTED_KEY = "skalama-promoted-seen";
   function pzMineHtml(round, players) {
@@ -3805,8 +3918,11 @@
     if (!mine) return "";
     if (mine.status === "wait") {
       const pos = players.filter((p) => p.status === "wait").indexOf(mine) + 1;
-      return '<p class="pv-mine is-wait">Você está na lista de espera (posição ' + pos + "). Se abrir vaga, você entra sozinho.</p>";
+      return '<div class="pv-band is-wait"><span class="pv-band-n">' + pos + 'º</span><div><b>Você está na espera</b><small>Se alguém sair, você entra sozinho e recebe aviso.</small></div></div>';
     }
+    const pos = players.filter((p) => p.status === "in").indexOf(mine) + 1;
+    const closes = round.closes_at ? new Date(round.closes_at) : null, hh = closes && Number.isFinite(closes.getTime()) ? closes.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : (round.start_time || "");
+    let promoted = "";
     if (mine.promoted) {
       const k = round.round_key + "|" + pvNorm(me);
       let seen = "";
@@ -3815,9 +3931,9 @@
         try { localStorage.setItem(PZ_PROMOTED_KEY, k); } catch {}
         PZ.promotedShown = k;
       }
-      if (PZ.promotedShown === k) return '<p class="pv-mine is-promoted">✅ Abriu vaga: você está confirmado!</p>';
+      if (PZ.promotedShown === k) promoted = '<p class="pv-mine is-promoted">✅ Abriu vaga: você está confirmado!</p>';
     }
-    return '<p class="pv-mine is-in">✓ Você está confirmado.</p>';
+    return promoted + '<div class="pv-band is-in"><span class="pv-band-n">' + pos + 'º</span><div><b>Você está confirmado</b><small>' + escapeHtml(displayName(mine.name)) + (hh ? " · a lista fecha às " + escapeHtml(hh) : "") + "</small></div></div>";
   }
   // Liga este aparelho (se já recebe notificações) ao jogador, para o aviso de "abriu vaga" chegar só nele.
   async function pzLinkPush(name, pin) {
@@ -3842,15 +3958,15 @@
   function pzRenderInvite() {
     const inv = PZ.invite, r = inv.data;
     PZ.formSig = "";
-    $("pzLists").innerHTML = "";
-    if (!r) { $("pzCard").innerHTML = '<p class="pv-kicker">PRIMEIRO ACESSO</p><p class="pv-empty">Abrindo seu link…</p>'; $("pzForm").innerHTML = ""; return; }
+    $("pzLists").innerHTML = ""; $("pzLists").dataset.html = "";
+    if (!r) { $("pzCard").dataset.html = ""; $("pzCard").innerHTML = '<article class="pv-card"><p class="pv-kicker">PRIMEIRO ACESSO</p><p class="pv-empty">Abrindo seu link…</p></article>'; $("pzForm").innerHTML = ""; return; }
     if (!r.ok) {
-      $("pzCard").innerHTML = '<p class="pv-kicker">PRIMEIRO ACESSO</p><p class="pv-empty">' + escapeHtml(pvError(r)) + "</p>";
+      $("pzCard").dataset.html = ""; $("pzCard").innerHTML = '<article class="pv-card"><p class="pv-kicker">PRIMEIRO ACESSO</p><p class="pv-empty">' + escapeHtml(pvError(r)) + "</p></article>";
       $("pzForm").innerHTML = '<div class="pv-actions"><a class="pv-btn pv-white" href="#presenca">Ir para a lista de presença</a></div>';
       return;
     }
     if (!$("pzNewPin")) {
-      $("pzCard").innerHTML = '<p class="pv-kicker">PRIMEIRO ACESSO</p><p class="pv-invite-hi">Olá, ' + escapeHtml(displayName(r.name)) + '!</p><p class="pv-where">Crie seu PIN de 4 números</p>';
+      $("pzCard").dataset.html = ""; $("pzCard").innerHTML = '<article class="pv-card"><p class="pv-kicker">PRIMEIRO ACESSO</p><p class="pv-invite-hi">Olá, ' + escapeHtml(displayName(r.name)) + '!</p><p class="pv-where">Crie seu PIN de 4 números</p></article>';
       $("pzForm").innerHTML = '<h2 class="pv-h" id="pzFormTitle">Crie seu PIN</h2>' +
         '<p class="pv-label">PIN (4 números)</p>' + pvPinHtml("pzNewPin") + '<p class="pv-label">Repita o PIN</p>' + pvPinHtml("pzNewPin2") +
         '<p class="pv-hint">Esse link é só seu e serve uma vez. Guarde o PIN: você usa ele para confirmar presença e votar no craque da noite.</p>' +
@@ -3879,14 +3995,14 @@
   async function pzSubmit(going) {
     const round = PZ.data?.round, name = $("pzName")?.value || "", pin = pvPinValue("pzPin");
     if (!round) return;
-    if (!name) { PZ.msg = "Escolha seu nome na lista."; PZ.tone = "bad"; renderPresence(); $("pzName")?.focus(); return; }
+    if (!name) { PZ.msg = "Digite seu nome e toque nele na lista."; PZ.tone = "bad"; renderPresence(); $("pzQ")?.focus(); return; }
     if (!/^\d{4}$/.test(pin)) { PZ.msg = "Digite os 4 números do PIN."; PZ.tone = "bad"; renderPresence(); document.querySelector("#pzPin input")?.focus(); return; }
     const wasWait = (PZ.data?.players || []).some((p) => pvNorm(p.name) === pvNorm(name) && p.status === "wait");
     PZ.busy = true; renderPresence();
     const r = await pvRpc("presence_set", { p_round: round.round_key, p_name: name, p_pin: pin, p_going: going });
     PZ.busy = false;
     if (r.ok) {
-      pvSetMe(name); pvPinClear("pzPin");
+      pvSetMe(name); pvPinClear("pzPin"); PVC.pz.pick = "";
       PZ.data = r.view || PZ.data;
       const st = r.me?.status;
       if (going) pzLinkPush(name, pin);
@@ -4039,18 +4155,22 @@
       '<p class="pv-count"><strong>' + round.voted + " de " + round.eligible + "</strong> já votaram</p>" +
       '<p class="pv-state is-open">Votação aberta até ' + escapeHtml(closes.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " às " + closes.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })) + ". Os votos só aparecem quando fechar.</p>";
     const meRow = parts.find((p) => pvNorm(p.name) === pvNorm(pvMe()));
-    const sig = "open:" + round.round_key + ":" + parts.map((p) => p.name + (p.has_pin ? "+" : "-")).join("|") + ":" + (meRow?.name || "");
+    PVC.vt.names = parts.map((p) => ({ name: p.name, keeper: false, has_pin: p.has_pin !== false }));
+    if (PVC.vt.pick && !parts.some((p) => p.name === PVC.vt.pick)) PVC.vt.pick = "";
+    const pickRow = !meRow && PVC.vt.pick ? parts.find((p) => p.name === PVC.vt.pick) : null;
+    const sig = "open:" + round.round_key + ":" + parts.map((p) => p.name + (p.has_pin ? "+" : "-")).join("|") + ":" + (meRow?.name || "") + ":" + (pickRow?.name || "");
     if (VT.formSig !== sig) {
       VT.formSig = sig;
       const blocked = meRow && !meRow.has_pin;
       const who = meRow && meRow.has_pin ? pvMeBlock("vtName", meRow.name, "vt")
         : blocked ? pvMeBlock("vtNameNo", meRow.name, "vt") + '<p class="pv-hint pv-warn">Você ainda não tem PIN. Peça seu link pessoal ao organizador para criar e votar.</p>'
-        : pvNameField("vtName", parts.map((p) => ({ name: p.name, keeper: false, has_pin: p.has_pin !== false })), "");
-      $("vtForm").innerHTML = '<h2 class="pv-h" id="vtFormTitle">Vote no craque da noite</h2><p class="pv-hint">Só vota quem jogou nessa noite. Cada um vota uma vez: depois de votar, não dá para trocar.</p>' + who +
+        : pickRow ? pvMeBlock("vtName", pickRow.name, "vt")
+        : pvComboHtml("vt", "Quem é você?") + '<input type="hidden" id="vtName" value="">';
+      pvKeepForm($("vtForm"), '<h2 class="pv-h" id="vtFormTitle">Vote no craque da noite</h2><p class="pv-hint">Só vota quem jogou nessa noite. Cada um vota uma vez: depois de votar, não dá para trocar.</p>' + who +
         (blocked ? "" : '<p class="pv-label">PIN (4 números)</p>' + pvPinHtml("vtPin") + (meRow ? "" : '<p class="pv-hint">Primeira vez? Peça seu link pessoal ao organizador para criar o PIN.</p>')) +
         '<div' + (blocked ? " hidden" : "") + '><p class="pv-label" id="vtCandLabel">Quem foi o craque?</p><div class="vt-cands" id="vtCands" role="radiogroup" aria-labelledby="vtCandLabel"></div>' +
         '<button type="button" class="pv-btn pv-green vt-submit" id="vtSubmit" disabled>Escolha um jogador</button></div><p class="pv-msg" id="vtMsg" role="status" aria-live="polite"></p>' +
-        '<div class="pv-share"><a class="pv-btn pv-wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent("⭐ Votação do *CRAQUE DA NOITE* da Skalama aberta! Vote com seu nome e PIN:\n" + location.origin + "/#votacao") + '">Compartilhar no WhatsApp</a></div>';
+        '<div class="pv-share"><a class="pv-btn pv-wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent("⭐ Votação do *CRAQUE DA NOITE* da Skalama aberta! Vote com seu nome e PIN:\n" + location.origin + "/#votacao") + '"><i aria-hidden="true"></i>Compartilhar no WhatsApp</a></div>', "vtPin");
     }
     const voter = pvNorm($("vtName")?.value || "");
     if (VT.cand && pvNorm(VT.cand) === voter) VT.cand = "";
@@ -4067,13 +4187,13 @@
   async function vtSubmit() {
     const round = VT.data?.round, name = $("vtName")?.value || "", pin = pvPinValue("vtPin");
     if (!round || !VT.cand) return;
-    if (!name) { VT.msg = "Escolha seu nome."; VT.tone = "bad"; renderVoting(); $("vtName")?.focus(); return; }
+    if (!name) { VT.msg = "Digite seu nome e toque nele na lista."; VT.tone = "bad"; renderVoting(); $("vtQ")?.focus(); return; }
     if (!/^\d{4}$/.test(pin)) { VT.msg = "Digite os 4 números do PIN."; VT.tone = "bad"; renderVoting(); document.querySelector("#vtPin input")?.focus(); return; }
     if (!(await askConfirm({ title: "Votar em " + displayName(VT.cand) + "?", message: "Depois de confirmar, o voto não pode ser trocado.", confirmText: "Confirmar voto", tone: "green" }))) return;
     VT.busy = true; renderVoting();
     const r = await pvRpc("vote_cast", { p_key: round.round_key, p_voter: name, p_pin: pin, p_candidate: VT.cand });
     VT.busy = false;
-    if (r.ok) { pvSetMe(name); pvPinClear("vtPin"); VT.data = r.view || VT.data; VT.msg = (r.created ? "PIN criado! Guarde esses 4 números. " : "") + "✓ Voto registrado em " + displayName(r.mine) + ". Obrigado! O resultado sai quando a votação fechar."; VT.tone = "good"; }
+    if (r.ok) { pvSetMe(name); pvPinClear("vtPin"); PVC.vt.pick = ""; VT.data = r.view || VT.data; VT.msg = (r.created ? "PIN criado! Guarde esses 4 números. " : "") + "✓ Voto registrado em " + displayName(r.mine) + ". Obrigado! O resultado sai quando a votação fechar."; VT.tone = "good"; }
     else { VT.msg = pvError(r); VT.tone = "bad"; if (r.error === "pin_wrong" || r.error === "locked") pvPinClear("vtPin"); }
     renderVoting();
   }
@@ -4083,18 +4203,14 @@
     if (event.target.closest?.("#pzInviteGo")) { pzInviteSubmit(); return; }
     const sw = event.target.closest?.("[data-pv-switch]");
     if (sw) {
-      pvForgetMe();
-      if (sw.dataset.pvSwitch === "pz") { PZ.formSig = ""; PZ.msg = ""; renderPresence(); $("pzName")?.focus(); }
-      else { VT.formSig = ""; VT.msg = ""; VT.cand = ""; renderVoting(); $("vtName")?.focus(); }
+      pvForgetMe(); PVC.pz.pick = ""; PVC.vt.pick = "";
+      if (sw.dataset.pvSwitch === "pz") { PZ.formSig = ""; PZ.msg = ""; renderPresence(); $("pzQ")?.focus(); }
+      else { VT.formSig = ""; VT.msg = ""; VT.cand = ""; renderVoting(); $("vtQ")?.focus(); }
       return;
     }
     const cand = event.target.closest?.("[data-vt-cand]");
     if (cand) { VT.cand = cand.dataset.vtCand; renderVoting(); $("vtCands")?.querySelector('[data-vt-cand="' + CSS.escape(VT.cand) + '"]')?.focus(); return; }
     if (event.target.closest?.("#vtSubmit")) vtSubmit();
-  });
-  document.addEventListener("change", (event) => {
-    if (event.target.id === "pzName") { renderPresence(); }
-    if (event.target.id === "vtName") { renderVoting(); }
   });
   // ----- Botão Voltar das páginas próprias (um componente só; prévia aprovada pelo dono) -----
   // tone "dark" = sempre escuro (#cartas, #jogador); "auto" = claro no tema claro, escuro no tema escuro (#hall, #presenca, #votacao).
