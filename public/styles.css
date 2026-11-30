@@ -2668,8 +2668,6 @@ body.pv-standalone .cards-page{margin:-14px -12px 0}
 .hk-go{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-size:20px;font-weight:800;transition:transform .15s}
 .home-link.hk:hover .hk-go{transform:translateX(3px)}
 .hk-bg{position:absolute;z-index:-1;right:-18px;bottom:-22px;width:150px;height:150px}
-.hk-new{display:inline-block;margin:0 0 5px;padding:4px 7px;border-radius:99px;background:#B42318;color:#fff;font:800 10px/1 "Inter",sans-serif;letter-spacing:1.5px}
-.hk-new[hidden]{display:none}
 .home-link.hk-hall{border:1px solid #2a2a2a;background:radial-gradient(circle at 100% 0,#4a3a00 0,transparent 60%),#0D0D0D;color:#fff}
 .hk-hall .hk-ic{background:#FFC400;color:#0D0D0D}
 .hk-hall .hk-s{color:#BDBDB5}
@@ -3313,3 +3311,6 @@ body.light-theme .hl-n,body.light-theme .hl-partial{color:#7A5C00}
 @media(max-width:700px){.hl-recs,.hl-champs{grid-template-columns:minmax(0,1fr)}.hl-mrow{grid-template-columns:minmax(0,1fr)}.hl-h1{font-size:38px}.hl-cup{display:none}}
 .hl-gt{overflow-wrap:normal;word-break:normal}
 @media(max-width:700px){.hl-game{flex-wrap:wrap;row-gap:2px;font-size:12px}.hl-game time{font-size:10.5px}}
+
+/* Atalhos da Tela principal: pílula do Hall com o recorde (o nome sai se não couber, nunca corta nem empurra a seta) */
+.hk-chip .hk-cn[hidden]{display:none}

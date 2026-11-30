@@ -5129,8 +5129,11 @@
     const maxGoals = Math.max(0, ...perGame.map((x) => x.goals));
     if (maxGoals) {
       const by = new Map();
-      perGame.filter((x) => x.goals === maxGoals).forEach((x) => { if (!by.has(x.name)) by.set(x.name, []); by.get(x.name).push(x.game); });
-      out.push({ key: "goals", icon: "⚽", title: "Mais gols num jogo", value: maxGoals, unit: maxGoals === 1 ? "gol" : "gols",
+      const tops = perGame.filter((x) => x.goals === maxGoals);
+      tops.forEach((x) => { if (!by.has(x.name)) by.set(x.name, []); by.get(x.name).push(x.game); });
+      // Empate: o mais recente (usado na pílula do card do Hall da Tela principal).
+      const recent = tops.reduce((a, b) => ((hxTime(b.game.finishedAt)?.getTime() || 0) >= (hxTime(a.game.finishedAt)?.getTime() || 0) ? b : a)).name;
+      out.push({ key: "goals", icon: "⚽", title: "Mais gols num jogo", value: maxGoals, unit: maxGoals === 1 ? "gol" : "gols", recent,
         players: [...by.entries()].map(([name, list]) => ({ name, sub: (list.length > 1 ? list.length + "× · " : "") + list.map((g) => gameTeamLabel(g, "home") + " " + g.homeScore + "×" + g.awayScore + " " + gameTeamLabel(g, "away")).join(" e ") })) });
     }
     const diff = (g) => Math.abs(Number(g.homeScore || 0) - Number(g.awayScore || 0)), maxDiff = Math.max(0, ...games.map(diff));
@@ -5196,7 +5199,6 @@
   }
   // ---------- Coleção de cartas Skalama (#cartas) ----------
   // Só leitura: tudo de officialGames() + gamePerformance() (Modo Liga e Super Liga juntos), monthLeaders, vote_winners e superChampions.
-  const CARD_NEW_UNTIL = Date.parse("2026-12-23T03:00:00Z"); // selo "NOVO" do card da Tela principal (30 dias)
   const CARD_TIER_LABEL = { prata: "PRATA", ouro: "OURO", dia: "DIAMANTE", elite: "ELITE", lend: "LENDÁRIO" };
   const CARD_SP = { mes: ["Jogador do mês", "⭐"], art: ["Artilheiro do mês", "🔥"], gk: ["Goleiro do mês", "🧤"], con: ["Constância", "📈"] };
   const CARD_SP_ORDER = ["mes", "art", "gk", "con"];
@@ -5608,14 +5610,38 @@
     })();
   }
   // ----- Tela principal: cards de atalho (Hall da fama, Cartas, Regras) -----
+  // Regras: "N regras · N min de leitura", contado do conteúdo de #regras (títulos h3; palavras ÷ 200, arredondado para cima, mínimo 1).
+  let HK_RULES = "";
+  function hkRulesText() {
+    if (HK_RULES) return HK_RULES;
+    const box = $("regras"); if (!box) return "📋 Leia antes de jogar";
+    const n = box.querySelectorAll("h3").length, words = (box.textContent.match(/\S+/g) || []).length, min = Math.max(1, Math.ceil(words / 200));
+    return (HK_RULES = "📋 " + n + (n === 1 ? " regra" : " regras") + " · " + min + " min de leitura");
+  }
+  // Pílula do Hall: o nome do recorde sai se não couber (a pílula nunca corta nem empurra a seta).
+  function hkHallFit() {
+    const chip = $("hkHallChip"), name = chip?.querySelector(".hk-cn");
+    if (!name) return;
+    name.hidden = false;
+    if (chip.offsetParent && chip.scrollWidth > chip.clientWidth + 0.5) name.hidden = true;
+  }
+  window.addEventListener("resize", hkHallFit);
   function renderHomeLinks() {
-    const hallChip = $("hkHallChip"), cardChip = $("hkCardsChip"), isNew = $("hkCardsNew");
+    const hallChip = $("hkHallChip"), cardChip = $("hkCardsChip"), rulesChip = $("hkRulesChip");
     if (!hallChip || !state) return;
+    // Hall: último campeão; sem campeão, o recorde de mais gols num jogo (mesma conta do Hall da fama); sem jogos, o texto de sempre.
     const champ = superChampions()[0];
-    hallChip.textContent = champ ? "🏆 Último campeão: " + gameTeamLabel(champ, champ.winner === champ.home ? "home" : "away") : "🏆 Campeões e recordes";
+    let html;
+    if (champ) html = '🏆 <span class="hk-cn">Último campeão: </span>' + escapeHtml(gameTeamLabel(champ, champ.winner === champ.home ? "home" : "away"));
+    else {
+      const rec = hallRecords().find((r) => r.key === "goals");
+      html = rec ? '<span class="hk-cm">⚽ ' + rec.value + " " + escapeHtml(rec.unit) + ' num jogo</span><span class="hk-cn"> · ' + escapeHtml(displayName(rec.recent)) + "</span>" : '🏆 Campeões<span class="hk-cn"> e recordes</span>';
+    }
+    if (hallChip.dataset.html !== html) { hallChip.dataset.html = html; hallChip.innerHTML = html; }
+    hkHallFit();
     const data = cardsData();
     cardChip.textContent = data.players.length ? "🃏 " + data.players.length + (data.players.length === 1 ? " carta" : " cartas") + " · melhor: " + data.players[0].ovr : "🃏 Saem depois do 3º jogo";
-    isNew.hidden = nowMs() > CARD_NEW_UNTIL;
+    if (rulesChip) rulesChip.textContent = hkRulesText();
   }
   // ----- Divulgação: arte "Carta do jogador" (canvas) -----
   const AX_CARD_COLORS = {
@@ -6733,7 +6759,7 @@
     const hall = document.querySelector(".footer-hall"), box = $("footerRoundBox"), btn = $("footerEndRound"), hint = $("footerEndRoundHint");
     if (!hall || !box || !btn || !state) return;
     const liga = view === "live" && shownLiveMode() === "liga";
-    hall.hidden = liga || view === "hall"; // no próprio Hall o link do rodapé some
+    hall.hidden = liga || view === "hall" || view === "home"; // some no próprio Hall e na Tela principal (o card já leva para lá)
     const show = liga && !isEditLocked() && !!state.roundId && (state.teams || []).length > 0;
     box.hidden = !show;
     const busy = !!state.currentGame;
