@@ -3101,7 +3101,7 @@
     const left = Math.max(0, round.slots - confirmed.length);
     const card = (p, i, wait) => '<li class="pza-card ' + (wait ? "is-wait" : "is-ok") + (p.keeper ? " is-keeper" : "") + '"><span class="pza-n">' + (i + 1) + '</span><span class="pza-nm"><span class="pza-nm-t">' + plink(p.name) + "</span>" +
       (wait ? "<small>" + (i === 0 ? "próximo a entrar" : "espera nº " + (i + 1)) + "</small>" : "") + "</span>" + (p.keeper ? '<b class="pza-gk" title="Goleiro" aria-label="goleiro">G</b>' : "") + "</li>";
-    const foot = !round.open ? '<p class="pzp-note">Fale com o organizador</p>'
+    const foot = !round.open ? orgWaAnchor("pzp-note is-link")
       : '<a class="pza-btn is-green" href="#presenca">' + (left ? '<span aria-hidden="true">✅</span> Confirmar presença' : "Entrar na espera") + "</a>";
     return '<div class="pza pzp">' + pzaHeadHtml(round.round_key, round, confirmed, waiting, "h2") +
       '<p class="pzp-lead">Os times saem no sorteio, antes do primeiro jogo.</p>' +
@@ -3367,7 +3367,7 @@
     const listLink = ligaDrawnForRound() ? "" : '<button type="button" class="hx-pres-link" data-home-list>Ver lista ›</button>';
     const meter = '<div class="hx-meter" role="progressbar" aria-label="Vagas preenchidas" aria-valuemin="0" aria-valuemax="' + slots + '" aria-valuenow="' + Math.min(inn, slots) + '"><i style="width:' + (slots ? Math.min(100, (inn / slots) * 100) : 0) + '%"></i></div>';
     if (!round.open) return '<div class="hx-pres is-closed"><p class="hx-pres-row"><span>Lista de presença</span><span class="pza-st is-full">FECHADA</span></p>' +
-      '<p class="hx-pres-closed"><b>Lista fechada · ' + inn + (inn === 1 ? " confirmado" : " confirmados") + "</b></p>" + meter + '<p class="hx-pres-note">Fale com o organizador</p>' + listLink + "</div>";
+      '<p class="hx-pres-closed"><b>Lista fechada · ' + inn + (inn === 1 ? " confirmado" : " confirmados") + "</b></p>" + meter + orgWaAnchor("hx-pres-note hx-org") + listLink + "</div>";
     return '<div class="hx-pres"><p class="hx-pres-row"><span>Lista de presença</span><b>' + (full ? "Lista completa" : inn + " de " + slots + " · " + left + (left === 1 ? " vaga" : " vagas")) + "</b></p>" +
       meter +
       // Lista cheia: o fluxo de presença já coloca na lista de espera.
@@ -3854,6 +3854,16 @@
   function pvKeeperBadge(keeper) { return keeper ? ' <b class="pv-g" title="Goleiro" aria-label="goleiro">G</b>' : ""; }
   // Link oficial da lista: o convite sempre termina com ele (mesmo testando em outro endereço).
   const PV_LINK = "https://skalama.com.br/#presenca";
+  // Contato da organização (WhatsApp): um lugar só para o número e o link com a mensagem pronta.
+  const ORG_WHATSAPP = "5589981040886", ORG_PHONE_LABEL = "(89) 98104-0886", ORG_WA_TEXT = "Olá! Vim pelo site da Skalama.";
+  const orgWaLink = () => "https://wa.me/" + ORG_WHATSAPP + "?text=" + encodeURIComponent(ORG_WA_TEXT);
+  const orgWaAnchor = (cls, label = "Fale com o organizador") => '<a class="' + cls + '" href="' + orgWaLink() + '" target="_blank" rel="noopener">' + escapeHtml(label) + "</a>";
+  function orgWaSync() {
+    document.querySelectorAll("[data-org-wa]").forEach((a) => { a.href = orgWaLink(); });
+    document.querySelectorAll("[data-org-phone]").forEach((el) => { el.textContent = ORG_PHONE_LABEL; });
+    // "N regras" de cada bloco das Regras oficiais, contado da lista.
+    document.querySelectorAll("#regras .rl-sec").forEach((sec) => { const n = sec.querySelectorAll(".rl-list > li").length, el = sec.querySelector(".rl-n"); if (el) el.textContent = n + (n === 1 ? " regra" : " regras"); });
+  }
   function pvInviteText(round, countsIn) {
     if (!round) return "";
     const counts = countsIn || PZ.data?.counts || PZA.data?.counts || {}, left = Math.max(0, round.slots - (counts.in || 0));
@@ -3897,7 +3907,7 @@
         : pickRow ? pvMeBlock("pzName", pickRow.name, "pz") + pin
         : pvComboHtml("pz", "Quem é você?") + '<input type="hidden" id="pzName" value="">' + pin;
       pvKeepForm($("pzForm"), !round ? "" : '<div id="pzMine" aria-live="polite"></div><h2 class="pv-h pzv-title" id="pzFormTitle"></h2>' + who + '<div class="pzv-actions" id="pzAct"></div>' +
-        '<p class="pv-msg" id="pzMsg" role="status" aria-live="polite"></p>' + (!pvMe() && round.open ? '<p class="pv-hint">Primeira vez? Peça seu link pessoal ao organizador para criar o PIN.</p>' : ""), "pzPin");
+        '<p class="pv-msg" id="pzMsg" role="status" aria-live="polite"></p><p class="pv-msg-org" id="pzMsgOrg" hidden>' + orgWaAnchor("pv-orglink") + "</p>" + (!pvMe() && round.open ? '<p class="pv-hint">Primeira vez? Peça seu link pessoal ao organizador para criar o PIN.</p>' : ""), "pzPin");
       ["pzMine", "pzAct"].forEach((id) => { if ($(id)) $(id).dataset.html = ""; });
     }
     if (round) {
@@ -3906,7 +3916,7 @@
       if ($("pzFormTitle")) $("pzFormTitle").textContent = !round.open ? "Lista fechada" : meStatus ? "Mudou de ideia?" : "Confirme sua presença";
       // Botão principal conforme a situação (o resultado de verdade continua vindo do banco).
       const full = confirmed.length >= round.slots || waiting.length > 0, dis = PZ.busy ? " disabled" : "";
-      const act = !round.open ? '<p class="pv-hint">Só o organizador pode mudar a lista agora. Fale com o organizador.</p>'
+      const act = !round.open ? '<p class="pv-hint">Só o organizador pode mudar a lista agora. ' + orgWaAnchor("pv-orglink") + "</p>"
         : meRow && !meRow.has_pin ? ""
         : meStatus === "in" ? '<button type="button" class="pv-btn pv-out" data-pz-go="0"' + dis + ">Não vou mais (liberar minha vaga)</button>"
         : meStatus === "wait" ? '<button type="button" class="pv-btn pv-out" data-pz-go="0"' + dis + ">Sair da lista de espera</button>"
@@ -3916,6 +3926,7 @@
       if ($("pzAct") && $("pzAct").dataset.html !== act) { $("pzAct").dataset.html = act; $("pzAct").innerHTML = act; }
     }
     if ($("pzMsg")) { $("pzMsg").textContent = PZ.msg; $("pzMsg").className = "pv-msg" + (PZ.tone ? " is-" + PZ.tone : ""); }
+    if ($("pzMsgOrg")) $("pzMsgOrg").hidden = !(PZ.msgOrg && PZ.msg); // "não está no elenco": link do WhatsApp logo abaixo
     // Listas em cartões: número, avatar, nome que diminui até caber, selo G; o próprio jogador em destaque.
     const meKey = meRow ? pvNorm(meRow.name) : "";
     const card = (p, i, wait) => {
@@ -4030,7 +4041,7 @@
     if (!name) { PZ.msg = "Digite seu nome e toque nele na lista."; PZ.tone = "bad"; renderPresence(); $("pzQ")?.focus(); return; }
     if (!/^\d{4}$/.test(pin)) { PZ.msg = "Digite os 4 números do PIN."; PZ.tone = "bad"; renderPresence(); document.querySelector("#pzPin input")?.focus(); return; }
     const wasWait = (PZ.data?.players || []).some((p) => pvNorm(p.name) === pvNorm(name) && p.status === "wait");
-    PZ.busy = true; renderPresence();
+    PZ.busy = true; PZ.msgOrg = false; renderPresence();
     const r = await pvRpc("presence_set", { p_round: round.round_key, p_name: name, p_pin: pin, p_going: going });
     PZ.busy = false;
     if (r.ok) {
@@ -4040,7 +4051,7 @@
       if (going) pzLinkPush(name, pin);
       PZ.msg = (r.created ? "PIN criado! Guarde esses 4 números. " : "") + (st === "in" ? "✓ Você está confirmado. Bom jogo!" : st === "wait" ? "A lista está cheia: você está na lista de espera (posição " + (r.me?.wait_pos || "?") + "). Se abrir vaga, você entra sozinho e recebe aviso." : wasWait ? "Você saiu da lista de espera." : "Tudo bem! Você não vai desta vez.");
       PZ.tone = st === "out" ? "" : "good";
-    } else { PZ.msg = pvError(r); PZ.tone = "bad"; if (r.error === "pin_wrong" || r.error === "locked") pvPinClear("pzPin"); }
+    } else { PZ.msg = pvError(r); PZ.tone = "bad"; PZ.msgOrg = r.error === "not_in_roster"; if (r.error === "pin_wrong" || r.error === "locked") pvPinClear("pzPin"); }
     renderPresence();
   }
   // ----- Nome de exibição: o jogador pede (com o PIN), o organizador aprova -----
@@ -5615,7 +5626,7 @@
   function hkRulesText() {
     if (HK_RULES) return HK_RULES;
     const box = $("regras"); if (!box) return "📋 Leia antes de jogar";
-    const n = box.querySelectorAll("h3").length, words = (box.textContent.match(/\S+/g) || []).length, min = Math.max(1, Math.ceil(words / 200));
+    const n = box.querySelectorAll("h3").length, extra = [...box.querySelectorAll(".rl-wa, .rl-n")].map((e) => e.textContent).join(" "), words = Math.max(0, (box.textContent.match(/\S+/g) || []).length - (extra.match(/\S+/g) || []).length), min = Math.max(1, Math.ceil(words / 200));
     return (HK_RULES = "📋 " + n + (n === 1 ? " regra" : " regras") + " · " + min + " min de leitura");
   }
   // Pílula do Hall: o nome do recorde sai se não couber (a pílula nunca corta nem empurra a seta).
@@ -8370,6 +8381,7 @@
       );
       console.error(error);
     }
+    orgWaSync();
     renderAll();
     setView(localStorage.getItem("liga-skalama-view") || "home");
     pvRoute();
