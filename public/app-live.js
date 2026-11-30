@@ -1676,6 +1676,8 @@
   // Melhor carta do jogador: a especial do mês (mesma prioridade da coleção), senão a de nível; sem carta = avatar.
   function rkCard(name, stats, big) {
     const data = cardsData(), slug = pSlug(name), base = data.bySlug.get(slug);
+    // Carta Coringa no pódio: sempre o layout Coringa, com a nota real.
+    if (base?.eligible && base.joker) return { html: '<div class="skc-fit rk-cw is-cgk' + (big ? " is-big" : "") + '">' + jokerHtml(base, "link") + "</div>", type: "🃏 Carta Coringa" };
     if (base?.eligible) {
       const sp = cardSpecialOf(slug, data), info = cardInfo(slug, sp, data);
       if (info) return { html: '<div class="skc-fit rk-cw' + (big ? " is-big" : "") + '">' + cardHtml(info, "link") + "</div>", type: sp ? CARD_SP[sp.type][1] + " " + CARD_SP[sp.type][0] : RK_TIER[info.cls] || "" };
@@ -5275,9 +5277,11 @@
   const cardTier = (avg) => { let t = CARD_TIERS[0][0]; for (const [key, min] of CARD_TIERS) if (avg >= min) t = key; return t; };
   // Mínimos das cartas e dos especiais (os mesmos usados nas contas).
   const CARD_MIN_GAMES = 3, CARD_MES_MIN = 3, CARD_CON_MIN = 4, CARD_CON_AVG = 7;
-  // Carta Coringa (prévia aprovada pelo dono em 30/11/2026): layout próprio de carta de baralho, overall FIXO e só visual.
-  // Ligada pelo pSlug do nome ORIGINAL do elenco (nunca pelo displayName). Pública mesmo sem os 3 jogos mínimos.
-  // O ovr daqui não entra em nível, ranking, média, especiais, Hall nem sorteio: toda conta usa a nota real.
+  // Carta Coringa (prévia aprovada pelo dono em 30/11/2026): layout próprio de carta de baralho, sempre (nunca o escudo das outras).
+  // Ligada pelo pSlug do nome ORIGINAL do elenco (nunca pelo displayName). Duas fases:
+  // 1) antes do 1º jogo oficial: ovr fixo daqui (só visual), números zerados, palco "🃏 Carta Coringa" no topo da coleção;
+  // 2) a partir do 1º jogo oficial: ovr = nota real × 10, números reais, entra em "Cartas por nota" (nível pela nota real), mesmo antes dos 3 jogos.
+  // O ovr fixo nunca entra em conta nenhuma (nível, ranking, média, especiais, Hall, sorteio).
   const CARD_JOKERS = { [pSlug("EMANUEL")]: { name: "EMANUEL", ovr: 121 } };
   const CARD_JOKER_CREST = "./assets/escudo-skalama-oficial.png";
   const cardMon = (key) => CARD_MON[Number(String(key).slice(5, 7)) - 1] || "";
@@ -5359,7 +5363,8 @@
     const players = [], waiting = [], bySlug = new Map();
     for (const r of rows.values()) {
       const rosterName = (state.roster || []).find((n) => pSlug(n) === r.slug), isKeeper = keeper(rosterName || r.name) || r.kGames > r.games - r.kGames;
-      const eligible = isKeeper ? r.kGames >= MIN_KEEPER_GAMES : r.games >= CARD_MIN_GAMES;
+      // Carta Coringa: tem carta a partir do 1º jogo oficial (exceção ao mínimo só para ela).
+      const jk = CARD_JOKERS[r.slug], eligible = jk ? r.games > 0 : isKeeper ? r.kGames >= MIN_KEEPER_GAMES : r.games >= CARD_MIN_GAMES;
       const mvp = winners.filter((w) => pSlug(w.name) === r.slug).length;
       // Selo: a conquista mais recente (craque da noite, artilheiro/goleiro/especial de mês fechado, campeão da Super Liga).
       const badges = [];
@@ -5379,20 +5384,20 @@
       const stats = isKeeper
         ? [["JOG", r.kGames], ["SOF", r.conceded], ["S/J", cardDec(r.conceded, r.kGames, 1)], ["JSS", r.clean], ["VIT", cardPct(r.kWins, r.kGames)], ["MVP", mvp]]
         : [["JOG", r.games], ["GOL", r.goals], ["AST", r.assists], ["VIT", cardPct(r.wins, r.games)], ["G/J", cardDec(r.goals, r.games)], ["MVP", mvp]];
-      const card = { slug: r.slug, name: rosterName || r.name, keeper: isKeeper, games: isKeeper ? r.kGames : r.games, avg, ovr: Math.round(avg * 10), tier: cardTier(avg), stats, crest, badge, eligible };
+      const card = { slug: r.slug, name: rosterName || r.name, keeper: isKeeper, games: isKeeper ? r.kGames : r.games, avg, ovr: Math.round(avg * 10), tier: cardTier(avg), stats, crest, badge, eligible, ...(jk ? { joker: true, phase: 2 } : {}) };
       bySlug.set(r.slug, card);
       if (eligible) players.push(card); else waiting.push(card);
     }
     players.sort((a, b) => b.ovr - a.ovr || b.games - a.games || a.name.localeCompare(b.name, "pt-BR"));
     waiting.sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, "pt-BR"));
-    // Cartas Coringa: números reais (mesma soma das outras cartas), sempre as 6 colunas de linha; sem jogos, tudo zerado.
+    // Cartas Coringa. Fase 2 (já jogou): a própria carta da lista (nota e números reais). Fase 1 (sem jogos): ovr fixo e tudo zerado.
     const jokers = new Map();
     for (const [slug, jk] of Object.entries(CARD_JOKERS)) {
-      const r = rows.get(slug) || cardEmptyRow(slug, jk.name), name = (state.roster || []).find((n) => pSlug(n) === slug) || (rows.has(slug) ? r.name : jk.name);
-      const mvp = winners.filter((w) => pSlug(w.name) === slug).length;
-      jokers.set(slug, { slug, name, joker: true, keeper: false, ovr: jk.ovr, games: r.games,
-        crest: r.last ? crestFor(r.last.team, teamName(r.last.game, r.last.team)) : CARD_JOKER_CREST,
-        stats: [["JOG", r.games], ["GOL", r.goals], ["AST", r.assists], ["VIT", cardPct(r.wins, r.games)], ["G/J", cardDec(r.goals, r.games)], ["MVP", mvp]] });
+      const played = bySlug.get(slug);
+      if (played) { jokers.set(slug, played); continue; }
+      const name = (state.roster || []).find((n) => pSlug(n) === slug) || jk.name;
+      jokers.set(slug, { slug, name, joker: true, phase: 1, keeper: false, ovr: jk.ovr, games: 0, eligible: false, crest: CARD_JOKER_CREST,
+        stats: [["JOG", 0], ["GOL", 0], ["AST", 0], ["VIT", cardPct(0, 0)], ["G/J", cardDec(0, 0)], ["MVP", 0]] });
     }
     CARDS.sig = sig;
     CARDS.data = { players, waiting, cur, curKey, months, bySlug, jokers };
@@ -5437,6 +5442,7 @@
   // A carta: um componente só. mode "link" abre o perfil; "share" (perfil) abre a arte; "none" só mostra.
   function cardHtml(info, mode = "link") {
     if (!info) return "";
+    if (info.joker && !info.sp) return jokerHtml(info, mode); // Carta Coringa: sempre o layout de carta de baralho
     const name = displayName(info.name), sp = info.sp, photo = cardPhotoUrl(info.slug), cls = info.cls;
     const size = name.length > 14 ? 22 : name.length > 11 ? 26 : 31;
     const label = mode === "share" ? "Compartilhar a carta de " + name : "Abrir perfil de " + name;
@@ -5463,9 +5469,9 @@
     const label = mode === "share" ? "Compartilhar a carta Coringa de " + name : "Abrir perfil de " + name + " (carta Coringa)";
     const attrs = mode === "none" ? ' aria-hidden="true"' : ' role="' + (mode === "share" ? "button" : "link") + '" tabindex="0" aria-label="' + escapeHtml(label) + '" ' + (mode === "share" ? 'data-card-share="' + escapeHtml(info.slug) + '"' : 'data-card-slug="' + escapeHtml(info.slug) + '"');
     const ovr = escapeHtml(String(info.ovr)), size = name.length > 12 ? 30 : name.length > 9 ? 34 : 40;
-    const idx = (cls, suit) => '<div class="cgk-idx ' + cls + '"><b><span class="cgk-o-sh">' + ovr + '</span><span class="cgk-o">' + ovr + "</span></b><span>LIN</span><i>" + suit + "</i></div>";
+    const idx = (cls, suit) => '<div class="cgk-idx ' + cls + '"><b><span class="cgk-o-sh">' + ovr + '</span><span class="cgk-o">' + ovr + "</span></b><span>" + (info.keeper ? "GOL" : "LIN") + "</span><i>" + suit + "</i></div>";
     return '<div class="cgk"' + attrs + '><div class="cgk-in"><div class="cgk-bg"></div><div class="cgk-lines"></div>' + idx("is-tl", "♦") +
-      (info.crest ? '<img class="cgk-crest" src="' + escapeHtml(info.crest) + '" alt="">' : "") +
+      ('<img class="cgk-crest" src="' + escapeHtml(info.crest || CARD_JOKER_CREST) + '" alt="">') +
       '<span class="cgk-side is-l">CORINGA</span><span class="cgk-side is-r">CORINGA</span>' +
       '<div class="cgk-win"><i class="cgk-rays"></i>' + (photo ? '<img class="cgk-ph" src="' + escapeHtml(photo) + '" alt="" loading="lazy" decoding="async" width="' + (PLAYER_PHOTO_SIZE[photo]?.[0] || 400) + '" height="' + (PLAYER_PHOTO_SIZE[photo]?.[1] || 400) + '">' : CARD_SIL) + '<i class="cgk-sweep"></i></div>' +
       '<div class="cgk-nm"><b style="font-size:' + size + 'px">' + escapeHtml(name) + "</b><small>CORINGA</small></div>" +
@@ -5602,16 +5608,16 @@
     if (box.dataset.key === key && box.firstElementChild) return;
     cardsUnobserve(box);
     box.dataset.key = key;
-    const slot = (info) => '<div class="skc-slot"><div class="skc-fit">' + cardHtml(info) + "</div></div>";
+    const slot = (info) => '<div class="skc-slot"><div class="skc-fit' + (info.joker && !info.sp ? " is-cgk" : "") + '">' + cardHtml(info) + "</div></div>";
     const specials = CARD_SP_ORDER.map((type) => data.cur[type]).filter(Boolean);
     // "Cartas por nota": sempre a carta de NÍVEL de cada um (a especial fica só no palco de cima), ninguém aparece duas vezes.
     const list = data.players.filter((c) => f === "all" || (f === "gk" ? c.keeper : c.tier === f)).map((c) => cardInfo(c.slug, null, data));
     const spRow = (types, kmax, cls) => { const row = types.map((t) => data.cur[t]).filter(Boolean); return row.length ? '<div class="cards-grid cards-sp-' + cls + '" data-kmax="' + kmax + '"' + cardKStyle("cards-sp-" + cls) + ">" + row.map((sp) => slot(cardInfo(sp.slug, sp, data))).join("") + "</div>" : ""; };
     const kBig = "0.52|1.05", kSmall = "0.52|0.78"; // celular | PC (≥ 760px): limite da escala; a coluna real manda (cardsFitGrids)
     const nothing = !officialGames().length;
-    // Palco da Carta Coringa: acima dos Especiais do mês, aparece mesmo sem jogos.
-    const jokers = [...data.jokers.values()];
-    const jokerStage = jokers.length ? '<section class="cards-stage cards-joker" aria-labelledby="cardsJkTitle"><h3 class="cards-stage-h" id="cardsJkTitle">🃏 Carta Coringa</h3><p class="cards-stage-sub">Carta de baralho com layout próprio · ' + escapeHtml(jokers.map((j) => displayName(j.name)).join(", ")) + "</p>" +
+    // Palco da Carta Coringa: acima dos Especiais do mês, só ANTES do 1º jogo (fase 1). Depois a carta vai para "Cartas por nota".
+    const jokers = [...data.jokers.values()].filter((j) => j.phase === 1);
+    const jokerStage = jokers.length ? '<section class="cards-stage cards-joker" aria-labelledby="cardsJkTitle"><h3 class="cards-stage-h" id="cardsJkTitle">🃏 Carta Coringa</h3>' +
       '<div class="cards-grid cards-jk" data-kmax="0.78|1.05"' + cardKStyle("cards-jk") + ">" + jokers.map((j) => '<div class="skc-slot"><div class="skc-fit is-cgk">' + jokerHtml(j) + "</div></div>").join("") + "</div></section>" : "";
     box.innerHTML = backBarHtml({ where: "Coleção de cartas", attrs: 'href="./" data-cards-back', tone: "dark", scrolled: bkScrolled(window), max: "1200px" }) + '<div class="cards-wrap">' +
       '<header class="cards-head"><img src="./assets/escudo-skalama-oficial.png" alt="" width="48" height="64"><div><h2 id="cardsTitle">Coleção de cartas <span>Skalama</span></h2><p>Temporada ' + cardYear() + " · Modo Liga e Super Liga</p></div></header>" + jokerStage +
@@ -5658,7 +5664,7 @@
     const list = data.players.filter((c) => f === "all" || (f === "gk" ? c.keeper : c.tier === f)).map((c) => cardInfo(c.slug, null, data));
     sec.querySelectorAll("[data-cards-filter]").forEach((b) => { const on = b.dataset.cardsFilter === f; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
     cardsUnobserve(box);
-    old.outerHTML = cardsListHtml(list, (info) => '<div class="skc-slot"><div class="skc-fit">' + cardHtml(info) + "</div></div>");
+    old.outerHTML = cardsListHtml(list, (info) => '<div class="skc-slot"><div class="skc-fit' + (info.joker && !info.sp ? " is-cgk" : "") + '">' + cardHtml(info) + "</div></div>");
     box.dataset.key = CARDS.sig + "|" + f + "|" + officialGames().length;
     cardsAfterRender(box);
   }
@@ -5693,11 +5699,11 @@
   function profileCardsExtraHtml(slug) {
     const data = cardsData(), base = data.bySlug.get(slug);
     if (!base) return "";
-    // Com Carta Coringa a principal é a Coringa: a de nível vira "Carta da temporada" e TODAS as especiais (até a do mês) ficam na lista.
+    // Com Carta Coringa a principal é sempre a Coringa (não existe carta de nível em escudo) e TODAS as especiais (até a do mês) ficam na lista.
     const joker = data.jokers.has(slug), sp = !joker && base.eligible && cardSpecialOf(slug, data);
     const past = [];
     for (const m of data.months) for (const type of CARD_SP_ORDER) if (m.specials[type]?.slug === slug && !(m.key === data.curKey && sp && sp.type === type)) past.push({ key: m.key, type });
-    return (sp || (joker && base.eligible) ? '<section class="pf-card" aria-labelledby="pfSeasonTitle"><h3 id="pfSeasonTitle" class="pf-h">CARTA DA TEMPORADA</h3><div class="pf-seasonfit">' + cardHtml(cardInfo(slug, null, data), "none") + "</div></section>" : "") +
+    return (sp ? '<section class="pf-card" aria-labelledby="pfSeasonTitle"><h3 id="pfSeasonTitle" class="pf-h">CARTA DA TEMPORADA</h3><div class="pf-seasonfit">' + cardHtml(cardInfo(slug, null, data), "none") + "</div></section>" : "") +
       (past.length ? '<section class="pf-card" aria-labelledby="pfSpTitle"><h3 id="pfSpTitle" class="pf-h">CARTAS ESPECIAIS</h3><ul class="pf-ach">' + past.map((x) => '<li><span aria-hidden="true">' + CARD_SP[x.type][1] + "</span><strong>" + CARD_SP[x.type][0] + "</strong><small>" + escapeHtml(monthLabel(x.key)) + "</small></li>").join("") + "</ul></section>" : "");
   }
   // "Compartilhar carta": abre a Divulgação com a arte da carta já escolhida.
@@ -5769,7 +5775,8 @@
     if (!slug) return { warn: "As cartas aparecem depois do 3º jogo oficial de cada jogador." };
     ART.cardSlug = slug;
     // Carta Coringa: o padrão do jogador que tem uma; "Carta de nível" só se ele já tiver os 3 jogos.
-    if (data.jokers.has(slug) && (ART.cardKind === "joker" || !data.bySlug.get(slug)?.eligible)) { ART.cardKind = "joker"; return { type: "card", card: { ...data.jokers.get(slug), photo: cardPhotoUrl(slug) } }; }
+    // Carta Coringa: a arte do jogador é sempre a Coringa (fase 1: ovr fixo e zerado; fase 2: nota e números reais); especiais do mês continuam escolhíveis.
+    if (data.jokers.has(slug) && !(ART.cardKind && ART.cardKind !== "joker" && ART.cardKind !== "level" && data.cur[ART.cardKind]?.slug === slug)) { ART.cardKind = "joker"; return { type: "card", card: { ...data.jokers.get(slug), photo: cardPhotoUrl(slug) } }; }
     const sp = ART.cardKind && ART.cardKind !== "level" ? data.cur[ART.cardKind] : null;
     const special = sp && sp.slug === slug ? sp : null;
     if (!special) ART.cardKind = "level";
@@ -5923,7 +5930,7 @@
       ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#000"; ctx.fillText(ovr, cx, size * 0.86 + 2 * s); ctx.fillStyle = metal(size * 0.86, size * 0.8); ctx.fillText(ovr, cx, size * 0.86);
       let yy = size * 0.86;
-      if (big) { ctx.fillStyle = "#E0B04A"; ctx.font = "900 " + 12 * s + 'px "Barlow Condensed", sans-serif'; axSpacing(ctx, 1.7 * s); ctx.fillText("LIN", cx, yy + 16 * s); axSpacing(ctx, 0); yy += 16 * s; }
+      if (big) { ctx.fillStyle = "#E0B04A"; ctx.font = "900 " + 12 * s + 'px "Barlow Condensed", sans-serif'; axSpacing(ctx, 1.7 * s); ctx.fillText(info.keeper ? "GOL" : "LIN", cx, yy + 16 * s); axSpacing(ctx, 0); yy += 16 * s; }
       ctx.fillStyle = big ? RED : GREEN; ctx.font = "700 " + 16 * s + "px " + AX_TEXT; ctx.fillText(big ? "♦" : "♣", cx, yy + 19 * s);
     };
     ctx.save(); ctx.translate(ix + 20 * s, iy + 20 * s); index(true); ctx.restore();
@@ -6631,9 +6638,9 @@
     } else if (needsCard) {
       const data = cardsData(), sp = CARD_SP_ORDER.map((t) => data.cur[t]).filter((x) => x && x.slug === ART.cardSlug);
       // Quem tem Carta Coringa entra na lista mesmo sem os 3 jogos (opção "🃏 Carta Coringa").
-      const pickList = [...[...data.jokers.values()].filter((j) => !data.bySlug.get(j.slug)?.eligible), ...data.players], hasJoker = data.jokers.has(ART.cardSlug), hasLevel = !!data.bySlug.get(ART.cardSlug)?.eligible;
+      const pickList = [...[...data.jokers.values()].filter((j) => j.phase === 1), ...data.players], hasJoker = data.jokers.has(ART.cardSlug), hasLevel = !hasJoker && !!data.bySlug.get(ART.cardSlug)?.eligible;
       const kinds = [...(hasJoker ? [["joker", "🃏 Carta Coringa"]] : []), ...(hasLevel ? [["level", "Carta de nível"]] : []), ...sp.map((x) => [x.type, CARD_SP[x.type][1] + " " + CARD_SP[x.type][0]])];
-      const markup = '<label class="ax-card-pick"><span>Jogador</span><select data-ax-card-player>' + pickList.map((c) => '<option value="' + escapeHtml(c.slug) + '"' + (c.slug === ART.cardSlug ? " selected" : "") + ">" + escapeHtml(displayName(c.name) + " · " + (c.joker ? c.ovr + " 🃏" : c.ovr)) + "</option>").join("") + "</select></label>" +
+      const markup = '<label class="ax-card-pick"><span>Jogador</span><select data-ax-card-player>' + pickList.map((c) => '<option value="' + escapeHtml(c.slug) + '"' + (c.slug === ART.cardSlug ? " selected" : "") + ">" + escapeHtml(displayName(c.name) + " · " + c.ovr + (c.joker ? " 🃏" : "")) + "</option>").join("") + "</select></label>" +
         '<div class="ax-seg">' + kinds.map(([key, label]) => '<button type="button" class="ax-segbtn' + (ART.cardKind === key ? " is-on" : "") + '" data-ax-card-kind="' + key + '" aria-pressed="' + (ART.cardKind === key) + '">' + escapeHtml(label) + "</button>").join("") + "</div>";
       if ($("axGames").innerHTML !== markup) $("axGames").innerHTML = markup;
     } else $("axGames").innerHTML = "";
