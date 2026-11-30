@@ -5121,42 +5121,78 @@
   }
   // ----- Hall da fama -----
   async function hallOpen() { if (!VOTE.hallLoaded && shared && client) { VOTE.hallLoaded = true; const r = await pvRpc("vote_winners", { p_limit: 20 }); if (Array.isArray(r)) VOTE.allWinners = r; } renderHall(); }
+  // Recordes: mesmas contas de antes, agora devolvidas em dados para o cartão (ícone, número, unidade e quem tem).
   function hallRecords() {
-    const games = officialGames(), out = [];
+    const games = officialGames(), out = [], when = (g) => new Date(hxTime(g.finishedAt)).toLocaleDateString("pt-BR");
     const perGame = [];
     for (const game of games) for (const p of gamePerformance(game)) if (Number(p.goalsFor)) perGame.push({ name: p.player, goals: Number(p.goalsFor), game });
     const maxGoals = Math.max(0, ...perGame.map((x) => x.goals));
-    if (maxGoals) out.push(["⚽", "Mais gols num jogo", maxGoals + (maxGoals === 1 ? " gol" : " gols"), perGame.filter((x) => x.goals === maxGoals).map((x) => plink(x.name) + ' <small>' + escapeHtml(gameTeamLabel(x.game, "home") + " " + x.game.homeScore + "×" + x.game.awayScore + " " + gameTeamLabel(x.game, "away")) + "</small>")]);
+    if (maxGoals) {
+      const by = new Map();
+      perGame.filter((x) => x.goals === maxGoals).forEach((x) => { if (!by.has(x.name)) by.set(x.name, []); by.get(x.name).push(x.game); });
+      out.push({ key: "goals", icon: "⚽", title: "Mais gols num jogo", value: maxGoals, unit: maxGoals === 1 ? "gol" : "gols",
+        players: [...by.entries()].map(([name, list]) => ({ name, sub: (list.length > 1 ? list.length + "× · " : "") + list.map((g) => gameTeamLabel(g, "home") + " " + g.homeScore + "×" + g.awayScore + " " + gameTeamLabel(g, "away")).join(" e ") })) });
+    }
     const diff = (g) => Math.abs(Number(g.homeScore || 0) - Number(g.awayScore || 0)), maxDiff = Math.max(0, ...games.map(diff));
-    if (maxDiff) out.push(["💥", "Maior goleada", "diferença de " + maxDiff, games.filter((g) => diff(g) === maxDiff).map((g) => escapeHtml(gameTeamLabel(g, "home") + " " + g.homeScore + " × " + g.awayScore + " " + gameTeamLabel(g, "away")) + " <small>" + escapeHtml(new Date(hxTime(g.finishedAt)).toLocaleDateString("pt-BR")) + "</small>")]);
+    if (maxDiff) out.push({ key: "rout", icon: "💥", title: "Maior goleada", value: maxDiff, unit: maxDiff === 1 ? "gol de diferença" : "gols de diferença",
+      games: games.filter((g) => diff(g) === maxDiff).map((g) => ({ home: gameTeamLabel(g, "home"), away: gameTeamLabel(g, "away"), score: g.homeScore + " × " + g.awayScore, date: when(g) })) });
     const streak = new Map(), best = new Map();
     ligaGames().sort((a, b) => (hxTime(a.finishedAt)?.getTime() || 0) - (hxTime(b.finishedAt)?.getTime() || 0)).forEach((g) => [g.home, g.away].forEach((team) => { const s = g.winner === team ? (streak.get(team) || 0) + 1 : 0; streak.set(team, s); best.set(team, Math.max(best.get(team) || 0, s)); }));
     const maxStreak = Math.max(0, ...best.values());
-    if (maxStreak) out.push(["🔥", "Maior sequência de vitórias", maxStreak + (maxStreak === 1 ? " vitória" : " vitórias seguidas"), [...best.entries()].filter(([, v]) => v === maxStreak).map(([team]) => hxCrest(team, teamLabel(team), "sm") + " " + escapeHtml(teamLabel(team)))]);
+    if (maxStreak) out.push({ key: "streak", icon: "🔥", title: "Maior sequência de vitórias", value: maxStreak, unit: maxStreak === 1 ? "vitória" : "seguidas",
+      teams: [...best.entries()].filter(([, v]) => v === maxStreak).map(([team]) => ({ team, label: teamLabel(team) })) });
     const clean = new Map();
     for (const game of games) for (const p of gamePerformance(game)) if (p.role === "goleiro") { const row = clean.get(p.player) || { games: 0, clean: 0 }; row.games++; if (!Number(p.goalsAgainst)) row.clean++; clean.set(p.player, row); }
     const keepers = [...clean.entries()].filter(([, r]) => r.games >= MIN_KEEPER_GAMES), maxClean = Math.max(0, ...keepers.map(([, r]) => r.clean));
-    out.push(["🧤", "Mais jogos sem sofrer gol", maxClean ? maxClean + (maxClean === 1 ? " jogo" : " jogos") : "—", maxClean ? keepers.filter(([, r]) => r.clean === maxClean).map(([n, r]) => plink(n) + " <small>" + r.games + " jogos no gol</small>") : ["<small>Ainda sem goleiro com " + MIN_KEEPER_GAMES + " jogos no gol sem sofrer gol.</small>"]]);
+    out.push({ key: "clean", icon: "🧤", title: "Mais jogos sem sofrer gol", value: maxClean || "—", unit: maxClean ? (maxClean === 1 ? "jogo" : "jogos") : "",
+      players: maxClean ? keepers.filter(([, r]) => r.clean === maxClean).map(([name, r]) => ({ name, sub: r.games + " jogos no gol" })) : [], empty: maxClean ? "" : "Ainda sem goleiro com " + MIN_KEEPER_GAMES + " jogos no gol sem sofrer gol." });
     const wins = new Map(); (VOTE.allWinners || VOTE.winners || []).forEach((w) => wins.set(w.name, (wins.get(w.name) || 0) + 1));
     const maxCraque = Math.max(0, ...wins.values());
-    if (maxCraque) out.push(["⭐", "Mais craques da noite", maxCraque + (maxCraque === 1 ? " vez" : " vezes"), [...wins.entries()].filter(([, v]) => v === maxCraque).map(([n]) => plink(n))]);
+    if (maxCraque) out.push({ key: "craque", icon: "⭐", title: "Mais craques da noite", value: maxCraque, unit: maxCraque === 1 ? "vez" : "vezes", players: [...wins.entries()].filter(([, v]) => v === maxCraque).map(([name]) => ({ name, sub: "" })) });
     return out;
+  }
+  // Jogador com avatar (foto ou silhueta) e link para o perfil; sublinhado só no hover/foco.
+  const hallPlayer = (name, sub) => '<a class="hl-pl" href="#jogador/' + pSlug(name) + '">' + dxAvatar(name) + '<span class="hl-plt"><b>' + escapeHtml(displayName(name)) + "</b>" + (sub ? "<small>" + escapeHtml(sub) + "</small>" : "") + "</span></a>";
+  function hallRecordHtml(r) {
+    let who = "";
+    if (r.players) who = r.players.map((x) => hallPlayer(x.name, x.sub)).join("") + (r.empty ? '<p class="hl-none">' + escapeHtml(r.empty) + "</p>" : "");
+    if (r.games) who = r.games.slice(0, 3).map((g) => '<p class="hl-game"><span class="hl-gt">' + escapeHtml(g.home) + '</span><span class="hl-sc">' + escapeHtml(g.score) + '</span><span class="hl-gt">' + escapeHtml(g.away) + "</span><time>" + escapeHtml(g.date.slice(0, 5)) + "</time></p>").join("") +
+      (r.games.length > 3 ? '<p class="hl-more">+ ' + (r.games.length - 3) + (r.games.length - 3 === 1 ? " jogo" : " jogos") + "</p>" : "");
+    if (r.teams) who = '<p class="hl-teams">' + r.teams.map((t) => '<span class="hl-team">' + hxCrest(t.team, t.label, "sm") + escapeHtml(t.label) + "</span>").join("") + "</p>";
+    return '<article class="hl-rc is-' + r.key + '"><span class="hl-ic" aria-hidden="true">' + r.icon + '</span><h4 class="hl-t">' + escapeHtml(r.title) + '</h4><p class="hl-v">' + escapeHtml(String(r.value)) + (r.unit ? "<small>" + escapeHtml(r.unit) + "</small>" : "") + '</p><div class="hl-who">' + who + "</div></article>";
+  }
+  function hallAward(kind, label, names, num, cap) {
+    if (!names.length) return '<div class="hl-aw is-empty"><span class="hl-k">' + label + "</span><small>" + escapeHtml(cap) + "</small></div>";
+    const body = '<span class="hl-awt"><span class="hl-k">' + label + "</span>";
+    const tail = '<span class="hl-n">' + escapeHtml(num) + "<small>" + escapeHtml(cap) + "</small></span>";
+    if (names.length === 1) return '<a class="hl-aw" href="#jogador/' + pSlug(names[0]) + '">' + dxAvatar(names[0]) + body + "<b>" + escapeHtml(displayName(names[0])) + "</b></span>" + tail + "</a>";
+    return '<div class="hl-aw">' + dxAvatar(names[0]) + body + "<b>" + names.map((n) => '<a href="#jogador/' + pSlug(n) + '">' + escapeHtml(displayName(n)) + "</a>").join(" · ") + "</b></span>" + tail + "</div>";
   }
   function renderHall() {
     const box = $("hall");
     if (!box) return;
-    const champs = superChampions(), months = allMonths();
-    box.innerHTML = backBarHtml({ where: "Hall da fama", scrolled: bkScrolled(window), max: "600px" }) + '<div class="pv-wrap hall-wrap">' +
-      '<header class="hall-head"><p class="pv-kicker">LIGA SKALAMA</p><h2>🏆 Hall da fama</h2><p>Campeões, recordes e os melhores de cada mês. Toque num nome para ver o perfil.</p></header>' +
-      '<section class="pv-panel" aria-labelledby="hallChamps"><h3 class="pv-h" id="hallChamps">CAMPEÕES DA SUPER LIGA</h3>' + (champs.length ? '<div class="hall-champs">' + champs.map((g) => {
-        const side = g.winner === g.home ? "home" : "away", label = gameTeamLabel(g, side);
-        return '<article class="hall-champ">' + hxCrest(g.winner, label, "lg") + '<div><strong>' + escapeHtml(label) + "</strong><small>" + escapeHtml(new Date(hxTime(g.finishedAt)).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })) + "</small><small>Final: " + escapeHtml(gameTeamLabel(g, "home") + " " + g.homeScore + " × " + g.awayScore + " " + gameTeamLabel(g, "away")) + "</small></div></article>";
-      }).join("") + "</div>" : '<p class="pv-hint">Ainda sem campeão.</p>') + "</section>" +
-      '<section class="pv-panel" aria-labelledby="hallRecs"><h3 class="pv-h" id="hallRecs">RECORDES</h3><ul class="hall-recs">' + hallRecords().map(([icon, title, value, who]) => '<li><span class="hall-ico" aria-hidden="true">' + icon + '</span><div><p class="hall-rt">' + title + ' · <b>' + escapeHtml(value) + '</b></p><p class="hall-who">' + who.join("<br>") + "</p></div></li>").join("") + "</ul></section>" +
-      '<section class="pv-panel" aria-labelledby="hallMonths"><h3 class="pv-h" id="hallMonths">ARTILHEIRO E GOLEIRO DE CADA MÊS</h3><p class="pv-hint">Modo Liga. Goleiro do mês precisa de ' + MIN_KEEPER_GAMES + ' jogos no gol.</p>' + (months.length ? '<div class="hall-months">' + months.map((key) => {
-        const m = monthLeaders(key);
-        return '<article class="hall-month"><h4>' + escapeHtml(monthLabel(key)) + '</h4><p><span>⚽ Artilheiro</span>' + (m.scorers.length ? m.scorers.map((n) => plink(n)).join(" · ") + " <small>" + m.goals + (m.goals === 1 ? " gol" : " gols") + "</small>" : "<small>sem gols</small>") + '</p><p><span>🧤 Goleiro</span>' + (m.keepers.length ? m.keepers.map((r) => plink(r.player)).join(" · ") + " <small>nota " + fmt1(m.keepers[0].average) + "</small>" : "<small>ninguém com " + MIN_KEEPER_GAMES + " jogos no gol</small>") + "</p></article>";
-      }).join("") + "</div>" : '<p class="pv-hint">Ainda sem jogos do Modo Liga.</p>') + "</section></div>";
+    const champs = superChampions(), months = allMonths(), recs = hallRecords();
+    const now = new Date(), curKey = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+    const count = (n, one, many) => "<b>" + n + "</b> " + (n === 1 ? one : many);
+    const head = '<header class="hl-hero"><p class="hl-kick">LIGA SKALAMA</p><h2 class="hl-h1">Hall da fama</h2><p class="hl-lead">Campeões, recordes e os melhores de cada mês. Toque num jogador para ver o perfil.</p>' +
+      '<p class="hl-stats"><span>' + count(champs.length, "campeão", "campeões") + "</span><span>" + count(recs.length, "recorde", "recordes") + "</span><span>" + count(months.length, "mês", "meses") + '</span></p><span class="hl-cup" aria-hidden="true">🏆</span></header>';
+    const champHtml = champs.length ? '<div class="hl-champs">' + champs.map((g) => {
+      const side = g.winner === g.home ? "home" : "away", label = gameTeamLabel(g, side);
+      return '<article class="hl-champ">' + hxCrest(g.winner, label, "lg") + "<div><strong>" + escapeHtml(label) + "</strong><small>Final · " + escapeHtml(new Date(hxTime(g.finishedAt)).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })) + "</small><small>" + escapeHtml(gameTeamLabel(g, "home") + " " + g.homeScore + " × " + g.awayScore + " " + gameTeamLabel(g, "away")) + "</small></div></article>";
+    }).join("") + "</div>"
+      : '<div class="hl-empty"><span class="hl-ph" aria-hidden="true">🏆</span><div><b>O primeiro campeão ainda não saiu</b><small>Quem vencer a primeira final da Super Liga entra aqui para sempre.</small></div></div>';
+    const monthHtml = months.length ? '<div class="hl-months">' + months.map((key) => {
+      const m = monthLeaders(key), [y, mo] = key.split("-").map(Number);
+      const name = new Date(y, mo - 1, 15).toLocaleDateString("pt-BR", { month: "long" });
+      return '<div class="hl-mrow"><p class="hl-m">' + escapeHtml(name.charAt(0).toUpperCase() + name.slice(1)) + "<small>" + y + (key === curKey ? ' · <span class="hl-partial">PARCIAL</span>' : "") + "</small></p>" +
+        hallAward("art", "⚽ Artilheiro", m.scorers, String(m.goals), m.scorers.length ? (m.goals === 1 ? "gol" : "gols") : "sem gols") +
+        hallAward("gk", "🧤 Goleiro", m.keepers.map((r) => r.player), m.keepers.length ? fmt1(m.keepers[0].average) : "", m.keepers.length ? "nota" : "ninguém com " + MIN_KEEPER_GAMES + " jogos no gol") + "</div>";
+    }).join("") + "</div>" : '<p class="pv-hint">Ainda sem jogos do Modo Liga.</p>';
+    const html = backBarHtml({ where: "Hall da fama", scrolled: bkScrolled(window), max: "980px" }) + '<div class="pv-wrap hall-wrap">' + head +
+      '<section class="pv-panel hl-sec" aria-labelledby="hallChamps"><h3 class="hl-h" id="hallChamps">Campeões da Super Liga</h3>' + champHtml + "</section>" +
+      '<section class="pv-panel hl-sec" aria-labelledby="hallRecs"><h3 class="hl-h" id="hallRecs">Recordes</h3><p class="hl-sub">Empate mostra todos. Goleiro precisa de ' + MIN_KEEPER_GAMES + ' jogos no gol.</p><div class="hl-recs">' + recs.map(hallRecordHtml).join("") + "</div></section>" +
+      '<section class="pv-panel hl-sec" aria-labelledby="hallMonths"><h3 class="hl-h" id="hallMonths">Melhores de cada mês</h3><p class="hl-sub">Modo Liga. Goleiro do mês precisa de ' + MIN_KEEPER_GAMES + " jogos no gol.</p>" + monthHtml + "</section></div>";
+    if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
   }
   // ---------- Coleção de cartas Skalama (#cartas) ----------
   // Só leitura: tudo de officialGames() + gamePerformance() (Modo Liga e Super Liga juntos), monthLeaders, vote_winners e superChampions.
@@ -6506,7 +6542,7 @@
   const liveModeName = (mode) => (mode === "coca" ? "Modo Super Liga" : "Modo Liga");
   // As abas "Modo Liga" e "Modo Super Liga" abrem a mesma tela de jogo; fica acesa a do modo atual.
   function markActiveTab(view = localStorage.getItem("liga-skalama-view") || "home") {
-    renderFooterRound(view);
+    renderFooterRound(); // olha a página aberta de verdade (markActiveTab também é chamado sem a página)
     document
       .querySelectorAll("[data-view-button]")
       .forEach((button) =>
@@ -6697,7 +6733,7 @@
     const hall = document.querySelector(".footer-hall"), box = $("footerRoundBox"), btn = $("footerEndRound"), hint = $("footerEndRoundHint");
     if (!hall || !box || !btn || !state) return;
     const liga = view === "live" && shownLiveMode() === "liga";
-    hall.hidden = liga;
+    hall.hidden = liga || view === "hall"; // no próprio Hall o link do rodapé some
     const show = liga && !isEditLocked() && !!state.roundId && (state.teams || []).length > 0;
     box.hidden = !show;
     const busy = !!state.currentGame;
