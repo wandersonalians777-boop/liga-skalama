@@ -703,7 +703,7 @@
     const grid = $("teamsGrid"), publicGrid = $("publicTeamsGrid"), teams = state.teams || [];
     if (!teams.length) {
       grid.innerHTML = '<p class="el-empty">Os times aparecem aqui depois do sorteio.</p>';
-      if (publicGrid) publicGrid.innerHTML = '<p class="empty-state">Os times aparecerão depois do sorteio.</p>';
+      if (publicGrid) { publicGrid.dataset.markup = ""; publicGrid.classList.remove("pt-grid"); publicGrid.innerHTML = '<p class="empty-state">Os times aparecerão depois do sorteio.</p>'; }
       return;
     }
     const markup = teams.map((team, index) => {
@@ -715,14 +715,14 @@
     }).join('');
     grid.innerHTML = swapHintMarkup() + markup + swapReservesMarkup();
     if (publicGrid) {
-      const sizes = teams.map((team) => lineupForTeam(team.name).length), min = Math.min(...sizes), max = Math.max(...sizes);
-      publicGrid.innerHTML = teams.map((team) => {
-        const players = lineupForTeam(team.name);
-        const crest = crestFor(team.name);
-        return '<article class="home-team-card"><header><strong>' + (crest ? '<span class="home-team-crest"><img src="' + escapeHtml(crest) + '" alt=""></span>' : '') + escapeHtml(teamLabel(team.name)) + '</strong><span>' + players.length + (players.length === 1 ? ' JOGADOR' : ' JOGADORES') + '</span></header><ol>' + players.map((name) => '<li><span>' + escapeHtml(displayName(name)) + '</span>' + (keeper(name) ? '<b class="home-keeper" title="Goleiro" aria-label="Goleiro">G</b>' : '') + '</li>').join('') + '</ol></article>';
-      }).join('');
+      // Equipes da rodada (visitante): o mesmo cartão da Escalação dos times do Modo Liga.
+      const sizes = teams.map((team) => lineupForTeam(team.name).length), min = Math.min(...sizes), max = Math.max(...sizes), total = sizes.reduce((a, b) => a + b, 0);
+      const markup = ptLigaCards(teams).markup;
+      publicGrid.classList.add("pt-grid");
+      if (publicGrid.dataset.markup !== markup) { publicGrid.dataset.markup = markup; publicGrid.innerHTML = markup; ptFit(publicGrid); }
+      ptWatch(publicGrid);
       const count = $("publicTeamsCount");
-      if (count) count.textContent = teams.length + (teams.length === 1 ? " time" : " times") + " · " + (min === max ? max + (max === 1 ? " jogador" : " jogadores") + " cada" : min + " a " + max + " jogadores");
+      if (count) count.textContent = teams.length + (teams.length === 1 ? " time" : " times") + " · " + (min === max ? max + (max === 1 ? " jogador" : " jogadores") + " cada" : total + (total === 1 ? " jogador" : " jogadores"));
     }
   }
   function renderLineupAdjustments() {
@@ -3095,6 +3095,17 @@
       }).join("") +
       "</ul></article>";
   }
+  // Cartões dos times do Modo Liga (Escalação dos times e Equipes da rodada da Tela principal).
+  function ptLigaCards(teams) {
+    const status = ptQueueStatus(), rows = roundStandingRows();
+    let count = 0;
+    const markup = teams.map((team) => {
+      const [head, ink] = EL_HEAD[team.name] || ["#0d0d0d", "#ffffff"], players = lineupForTeam(team.name);
+      count += players.length;
+      return ptCard(team.name, teamLabel(team.name), head, ink, players.map((name) => [name, ""]), { status: status.get(team.name) || null, record: rows.find((row) => row.name === team.name) });
+    }).join("");
+    return { markup, count };
+  }
   // Topo da escalação: "N times · N jogadores".
   function ptCountText(teams, players) { return teams + (teams === 1 ? " time" : " times") + " · " + players + (players === 1 ? " jogador" : " jogadores"); }
   // Garantia extra: se um nome ainda não couber na linha, diminui a fonte até caber (nunca corta nem quebra).
@@ -3116,12 +3127,15 @@
     });
   }
   // Refaz o ajuste quando a grade muda de largura ou aparece (ex.: estava escondida em outra aba quando foi montada).
-  const PT_RO = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((entry) => {
-    const w = Math.round(entry.contentRect.width);
-    if (w > 0 && String(w) !== entry.target.dataset.fitW) { entry.target.dataset.fitW = String(w); ptFit(entry.target); }
-  })) : null;
-  function ptWatch(root) { if (PT_RO && root) PT_RO.observe(root); }
-  if (!PT_RO) window.addEventListener("resize", () => document.querySelectorAll(".pt-grid").forEach(ptFit));
+  function ptWatch(root) {
+    if (!root || typeof ResizeObserver !== "function") return;
+    ptWatch.ro = ptWatch.ro || new ResizeObserver((entries) => entries.forEach((entry) => {
+      const w = Math.round(entry.contentRect.width);
+      if (w > 0 && String(w) !== entry.target.dataset.fitW) { entry.target.dataset.fitW = String(w); ptFit(entry.target); }
+    }));
+    ptWatch.ro.observe(root);
+  }
+  if (typeof ResizeObserver !== "function") window.addEventListener("resize", () => document.querySelectorAll(".pt-grid").forEach(ptFit));
   document.fonts?.ready?.then(() => document.querySelectorAll(".pt-grid").forEach(ptFit));
   // Times já sorteados para a rodada atual? Times de uma rodada antiga (jogos numa noite anterior à data do jogo) não contam.
   function ligaDrawnForRound() {
@@ -3176,13 +3190,7 @@
     const note = $("ligaPublicNote");
     note.hidden = !(otherMode && state.currentGame);
     note.textContent = "Agora está rolando um jogo da Super Liga. Veja o placar na aba Modo Super Liga.";
-    const status = ptQueueStatus(), rows = roundStandingRows();
-    let count = 0;
-    const markup = teams.map((team) => {
-      const [head, ink] = EL_HEAD[team.name] || ["#0d0d0d", "#ffffff"], players = lineupForTeam(team.name);
-      count += players.length;
-      return ptCard(team.name, teamLabel(team.name), head, ink, players.map((name) => [name, ""]), { status: status.get(team.name) || null, record: rows.find((row) => row.name === team.name) });
-    }).join("");
+    const { markup, count } = ptLigaCards(teams);
     const countEl = $("ligaPublicCount"), countText = ptCountText(teams.length, count);
     if (countEl && countEl.textContent !== countText) countEl.textContent = countText;
     const grid = $("ligaPublicTeamsGrid");
