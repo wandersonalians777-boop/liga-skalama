@@ -3372,3 +3372,70 @@ body.light-theme a.pzp-note.is-link{color:#0B2E17;background:#E5F8EC;border-colo
 .pv-msg-org[hidden]{display:none}
 .pv-msg-org{margin:-4px 0 0}
 a.hx-pres-note:focus-visible,a.pzp-note.is-link:focus-visible,.pv-orglink:focus-visible{outline:3px solid #6f8fe8;outline-offset:2px}
+
+/* ===== Carta Coringa (prévia aprovada pelo dono em 30/11/2026) =====
+   Carta de baralho 310×470 de referência (na grade e no perfil vira 300 de largura: escala × .9677).
+   Anima só com .is-anim (visível, conta no CARD_MAX_ANIM); no celular moldura e raios parados; sem filter e sem will-change. */
+@property --cgk-ang{syntax:'<angle>';initial-value:0deg;inherits:false}
+@keyframes cgk-spin{to{--cgk-ang:360deg}}
+@keyframes cgk-rot{to{transform:rotate(360deg)}}
+@keyframes cgk-sweep{0%{background-position:120% 0}60%,100%{background-position:-60% 0}}
+.cgk{position:relative;width:310px;height:470px;border-radius:22px;padding:6px;color:#fff;text-align:left;
+  background:conic-gradient(from var(--cgk-ang,0deg),#B42318,#141414 15%,#C8A24A 25%,#141414 38%,#1E7A3C 50%,#141414 63%,#C8A24A 75%,#141414 88%,#B42318);
+  box-shadow:0 20px 40px #000,0 0 28px #B4231855;transition:translate .2s}
+.cgk.is-anim{animation:cgk-spin 3.4s linear infinite}
+.cgk[role]{cursor:pointer}
+.cgk[role]:focus-visible{outline:3px solid #6f8fe8;outline-offset:4px}
+.cgk-in{position:relative;height:100%;border-radius:17px;overflow:hidden;background:#0B0B0B;border:1px solid #C8A24A66}
+.cgk-bg{position:absolute;inset:0;background:linear-gradient(180deg,#4A0808 0%,#1A0505 48%,#05170B 52%,#0B3A1A 100%)}
+.cgk-bg::after{content:"";position:absolute;inset:0;background-image:repeating-linear-gradient(45deg,#ffffff07 0 2px,transparent 2px 13px),repeating-linear-gradient(-45deg,#ffffff07 0 2px,transparent 2px 13px)}
+.cgk-lines{position:absolute;inset:10px;border:1.5px solid #C8A24A99;border-radius:12px;z-index:3;pointer-events:none}
+.cgk-lines::after{content:"";position:absolute;inset:4px;border:1px solid #C8A24A44;border-radius:9px}
+.cgk-idx{position:absolute;z-index:6;text-align:center;line-height:1}
+.cgk-idx>b{position:relative;display:block;font:400 54px/.86 Anton,Impact,sans-serif}
+.cgk-o{position:relative;display:block;background:linear-gradient(180deg,#FFF2C4,#E0B04A 50%,#8A5A12);-webkit-background-clip:text;background-clip:text;color:transparent}
+.cgk-o-sh{position:absolute;left:0;right:0;top:2px;color:#000}
+.cgk-idx>span{display:block;margin-top:4px;font:900 12px/1 "Barlow Condensed",sans-serif;letter-spacing:.14em;color:#E0B04A}
+.cgk-idx>i{display:block;margin-top:2px;font-style:normal;font-size:16px;line-height:1.1;color:#B42318}
+.cgk-idx.is-tl{left:20px;top:20px}
+.cgk-idx.is-br{right:20px;bottom:20px;transform:rotate(180deg)}
+.cgk-idx.is-br>i{color:#1E7A3C}
+.cgk-idx.is-br>b{font-size:30px}
+.cgk-idx.is-br>span{display:none}
+.cgk-crest{position:absolute;right:20px;top:22px;width:40px;height:40px;object-fit:contain;z-index:6}
+.cgk-win{position:absolute;left:56px;right:56px;top:40px;height:236px;z-index:4;border-radius:100px 100px 14px 14px;overflow:hidden;
+  background:radial-gradient(circle at 50% 60%,#B4231870,#1A0505 70%);border:2px solid #C8A24A;box-shadow:inset 0 0 30px #000,0 0 0 4px #0B0B0B,0 0 0 5px #C8A24A66}
+.cgk-rays{position:absolute;left:50%;top:60%;width:420px;height:420px;margin:-210px 0 0 -210px;border-radius:50%;background:repeating-conic-gradient(from 0deg,#C8A24A1C 0 7deg,transparent 7deg 20deg)}
+.cgk.is-anim .cgk-rays{animation:cgk-rot 10s linear infinite}
+.cgk-ph{position:absolute;left:50%;bottom:0;transform:translateX(-50%);height:96%;width:auto;max-width:none}
+.cgk-win .skc-sil{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:76%;height:auto;fill:#00000080}
+.cgk-sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 42%,#ffffff26 49%,#E0B04A44 50%,#ffffff26 51%,transparent 58%);background-size:300% 100%;background-position:120% 0}
+.cgk.is-anim .cgk-sweep{animation:cgk-sweep 3.8s ease-in-out infinite}
+.cgk-side{position:absolute;z-index:5;writing-mode:vertical-rl;font:900 15px/1 "Barlow Condensed",sans-serif;letter-spacing:.5em;color:#C8A24A99}
+.cgk-side.is-l{left:24px;top:120px;transform:rotate(180deg)}
+.cgk-side.is-r{right:24px;top:84px}
+.cgk-nm{position:absolute;left:24px;right:24px;top:282px;z-index:6;text-align:center}
+.cgk-nm b{display:block;font:400 40px/1 Anton,Impact,sans-serif;letter-spacing:.05em;color:#fff;white-space:nowrap;text-shadow:2px 2px 0 #B42318,-2px -2px 0 #1E7A3C}
+.cgk-nm small{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:2px;font:900 12px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.34em;color:#E0B04A}
+.cgk-nm small::before,.cgk-nm small::after{content:"";width:26px;height:1px;background:#C8A24A}
+.cgk-st{position:absolute;left:22px;right:22px;top:340px;z-index:6;display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid #C8A24A66;border-bottom:1px solid #C8A24A66;background:#00000066}
+.cgk-st div{padding:7px 0 6px;text-align:center;border-left:1px solid #C8A24A33;min-width:0}
+.cgk-st div:first-child{border-left:0}
+.cgk-st span{display:block;font:800 9px/1.2 Inter,system-ui,sans-serif;letter-spacing:.1em;color:#9A9A92}
+.cgk-st b{display:block;margin-top:2px;font:400 20px/1 Anton,Impact,sans-serif;color:#fff;white-space:nowrap}
+.cgk-ft{position:absolute;left:0;right:0;bottom:24px;z-index:6;text-align:center;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.28em;color:#C8A24A}
+/* Na grade da coleção e no perfil (300 de largura, como as outras cartas) */
+.skc-fit.is-cgk{height:calc(455px * var(--k,.54))}
+.skc-fit>.cgk{position:absolute;left:50%;top:0;transform:translateX(-50%) scale(calc(var(--k,.54) * .9677));transform-origin:top center}
+.skc-fit>.cgk[role]:hover{translate:0 -4px}
+.cards-joker .skc-slot{padding:34px 24px 44px;margin:-34px -24px -44px;contain-intrinsic-size:auto calc(455px * var(--k,.78))}
+.cards-jk{display:grid;grid-template-columns:minmax(0,340px);justify-content:center}
+.cards-joker{background:radial-gradient(ellipse at 50% 30%,#5a000040,transparent 60%),radial-gradient(ellipse at 50% 85%,#0d4d1f33,transparent 60%),#0B0B0B}
+.pf-cardfit.is-cgk{height:calc(455px * var(--k))}
+.pf-cardfit>.cgk{position:absolute;left:50%;top:0;transform:translateX(-50%) scale(calc(var(--k) * .9677));transform-origin:top center}
+.pf-cardbox.is-cgk{background-image:radial-gradient(ellipse at 50% 0,#4a0808 0,transparent 55%),radial-gradient(ellipse at 50% 100%,#0b3a1a 0,transparent 55%)}
+@media(pointer:coarse){
+  .cgk.is-anim,.cgk.is-anim .cgk-rays{animation:none}
+  .cgk.is-anim:not(.is-shine) .cgk-sweep{animation:none}
+}
+@media(prefers-reduced-motion:reduce){.cgk,.cgk *{animation:none!important;transition:none!important}}

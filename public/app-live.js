@@ -5069,7 +5069,8 @@
     const fromRoster = (state.roster || []).find((n) => pSlug(n) === slug);
     if (fromRoster) return fromRoster;
     for (const game of officialGames()) for (const p of gamePerformance(game)) if (pSlug(p.player) === slug) return p.player;
-    return "";
+    // Visitante não recebe o elenco: quem tem Carta Coringa e ainda não jogou usa o nome registrado nela.
+    return CARD_JOKERS[slug]?.name || "";
   }
   function renderProfile() {
     const box = $("jogador");
@@ -5274,6 +5275,11 @@
   const cardTier = (avg) => { let t = CARD_TIERS[0][0]; for (const [key, min] of CARD_TIERS) if (avg >= min) t = key; return t; };
   // Mínimos das cartas e dos especiais (os mesmos usados nas contas).
   const CARD_MIN_GAMES = 3, CARD_MES_MIN = 3, CARD_CON_MIN = 4, CARD_CON_AVG = 7;
+  // Carta Coringa (prévia aprovada pelo dono em 30/11/2026): layout próprio de carta de baralho, overall FIXO e só visual.
+  // Ligada pelo pSlug do nome ORIGINAL do elenco (nunca pelo displayName). Pública mesmo sem os 3 jogos mínimos.
+  // O ovr daqui não entra em nível, ranking, média, especiais, Hall nem sorteio: toda conta usa a nota real.
+  const CARD_JOKERS = { [pSlug("EMANUEL")]: { name: "EMANUEL", ovr: 121 } };
+  const CARD_JOKER_CREST = "./assets/escudo-skalama-oficial.png";
   const cardMon = (key) => CARD_MON[Number(String(key).slice(5, 7)) - 1] || "";
   const cardYear = () => new Date(nowMs()).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 4);
   const cardNowMonth = () => new Date(nowMs()).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
@@ -5334,7 +5340,7 @@
   }
   // Monta tudo uma vez (cache pela assinatura dos dados).
   function cardsData() {
-    if (!state) return { players: [], waiting: [], cur: {}, months: [], bySlug: new Map() };
+    if (!state) return { players: [], waiting: [], cur: {}, months: [], bySlug: new Map(), jokers: new Map() };
     const games = officialGames().slice().sort((a, b) => cardTime(a) - cardTime(b)), winners = cardWinners(), curKey = cardNowMonth();
     // Assinatura leve de todos os jogos (placar, gols, notas, trocas): qualquer correção num jogo salvo também refaz as cartas.
     const gamesSig = games.map((g) => g.id + ":" + (g.homeScore || 0) + "-" + (g.awayScore || 0) + ":" + (g.goals || []).length + ":" + (g.substitutions || []).length + ":" + (g.performance || []).reduce((sum, p) => sum + (Number(p.score) || 0) * 7 + (Number(p.goalsFor) || 0) * 3 + (Number(p.assists) || 0) + (Number(p.goalsAgainst) || 0) * 5, 0).toFixed(1)).join("|");
@@ -5379,8 +5385,17 @@
     }
     players.sort((a, b) => b.ovr - a.ovr || b.games - a.games || a.name.localeCompare(b.name, "pt-BR"));
     waiting.sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, "pt-BR"));
+    // Cartas Coringa: números reais (mesma soma das outras cartas), sempre as 6 colunas de linha; sem jogos, tudo zerado.
+    const jokers = new Map();
+    for (const [slug, jk] of Object.entries(CARD_JOKERS)) {
+      const r = rows.get(slug) || cardEmptyRow(slug, jk.name), name = (state.roster || []).find((n) => pSlug(n) === slug) || (rows.has(slug) ? r.name : jk.name);
+      const mvp = winners.filter((w) => pSlug(w.name) === slug).length;
+      jokers.set(slug, { slug, name, joker: true, keeper: false, ovr: jk.ovr, games: r.games,
+        crest: r.last ? crestFor(r.last.team, teamName(r.last.game, r.last.team)) : CARD_JOKER_CREST,
+        stats: [["JOG", r.games], ["GOL", r.goals], ["AST", r.assists], ["VIT", cardPct(r.wins, r.games)], ["G/J", cardDec(r.goals, r.games)], ["MVP", mvp]] });
+    }
     CARDS.sig = sig;
-    CARDS.data = { players, waiting, cur, curKey, months, bySlug };
+    CARDS.data = { players, waiting, cur, curKey, months, bySlug, jokers };
     return CARDS.data;
   }
   // Especial principal do jogador neste mês (prioridade: Jogador do mês > Artilheiro > Goleiro > Constância).
@@ -5440,6 +5455,23 @@
       (sp && sp.type === "art" ? '<div class="skc-flame"></div>' : "") + (sparkles ? CARD_SPK : "") + (cls === "lend" ? CARD_CROWN : "") +
       '<div class="skc-glare"></div><div class="skc-shine"></div></div></div>';
   }
+  // Carta Coringa: carta de baralho (310×470 de referência), moldura girando vermelho/dourado/verde, janela em arco com a foto.
+  // Mesmos modos da cardHtml ("link" abre o perfil, "share" abre a arte, "none" só mostra) e mesma regra de animação (is-anim/is-shine).
+  function jokerHtml(info, mode = "link") {
+    if (!info) return "";
+    const name = displayName(info.name), photo = cardPhotoUrl(info.slug);
+    const label = mode === "share" ? "Compartilhar a carta Coringa de " + name : "Abrir perfil de " + name + " (carta Coringa)";
+    const attrs = mode === "none" ? ' aria-hidden="true"' : ' role="' + (mode === "share" ? "button" : "link") + '" tabindex="0" aria-label="' + escapeHtml(label) + '" ' + (mode === "share" ? 'data-card-share="' + escapeHtml(info.slug) + '"' : 'data-card-slug="' + escapeHtml(info.slug) + '"');
+    const ovr = escapeHtml(String(info.ovr)), size = name.length > 12 ? 30 : name.length > 9 ? 34 : 40;
+    const idx = (cls, suit) => '<div class="cgk-idx ' + cls + '"><b><span class="cgk-o-sh">' + ovr + '</span><span class="cgk-o">' + ovr + "</span></b><span>LIN</span><i>" + suit + "</i></div>";
+    return '<div class="cgk"' + attrs + '><div class="cgk-in"><div class="cgk-bg"></div><div class="cgk-lines"></div>' + idx("is-tl", "♦") +
+      (info.crest ? '<img class="cgk-crest" src="' + escapeHtml(info.crest) + '" alt="">' : "") +
+      '<span class="cgk-side is-l">CORINGA</span><span class="cgk-side is-r">CORINGA</span>' +
+      '<div class="cgk-win"><i class="cgk-rays"></i>' + (photo ? '<img class="cgk-ph" src="' + escapeHtml(photo) + '" alt="" loading="lazy" decoding="async" width="' + (PLAYER_PHOTO_SIZE[photo]?.[0] || 400) + '" height="' + (PLAYER_PHOTO_SIZE[photo]?.[1] || 400) + '">' : CARD_SIL) + '<i class="cgk-sweep"></i></div>' +
+      '<div class="cgk-nm"><b style="font-size:' + size + 'px">' + escapeHtml(name) + "</b><small>CORINGA</small></div>" +
+      '<div class="cgk-st">' + info.stats.map(([k, v]) => "<div><span>" + k + "</span><b>" + escapeHtml(String(v)) + "</b></div>").join("") + "</div>" +
+      '<div class="cgk-ft">SKALAMA ' + cardYear() + "</div>" + idx("is-br", "♣") + "</div></div>";
+  }
   // Nome nunca cortado: o tamanho que cabe é medido UMA vez por nome (cache) e reaproveitado.
   // Animação: no máximo 4 cartas visíveis ao mesmo tempo (classe is-anim). Cada área (galeria, perfil) tem o seu observer,
   // desligado (disconnect) antes de redesenhar e ao sair da tela: nada de segurar cartas antigas na memória.
@@ -5454,12 +5486,12 @@
     if (obs) { obs.disconnect(); CARD_OBS.delete(root); }
     const ro = root && CARD_RO.get(root);
     if (ro) { ro.disconnect(); CARD_RO.delete(root); }
-    root?.querySelectorAll(".skc.is-anim,.skc.is-shine").forEach((c) => c.classList.remove("is-anim", "is-on", "is-shine"));
+    root?.querySelectorAll(".skc.is-anim,.skc.is-shine,.cgk.is-anim,.cgk.is-shine").forEach((c) => c.classList.remove("is-anim", "is-on", "is-shine"));
   }
   function cardsAfterRender(root) {
     cardRenders++;
-    root.querySelectorAll(".skc-nm b").forEach((el) => {
-      const start = parseFloat(el.style.fontSize) || 31, key = el.textContent + "|" + start;
+    root.querySelectorAll(".skc-nm b, .cgk-nm b").forEach((el) => {
+      const start = parseFloat(el.style.fontSize) || 31, key = el.textContent + "|" + start + (el.closest(".cgk") ? "|cgk" : "");
       let size = CARD_NAME_FIT.get(key);
       if (size == null) {
         size = start; let guard = 0;
@@ -5502,14 +5534,15 @@
   function cardsObserve(root) {
     cardsUnobserve(root);
     cardsFitGrids(root);
-    const cards = [...root.querySelectorAll(".skc")];
+    const cards = [...root.querySelectorAll(".skc, .cgk")];
     if (!cards.length) return;
     if (!("IntersectionObserver" in window)) { cards.slice(0, CARD_MAX_ANIM).forEach((c) => c.classList.add("is-on", "is-anim")); return; }
     const visible = new Map();
     const obs = new IntersectionObserver((entries) => {
       entries.forEach((e) => (e.isIntersecting ? visible.set(e.target, e.intersectionRatio) : visible.delete(e.target)));
       const vis = cards.filter((c) => visible.has(c));
-      const pick = new Set([...vis.filter((c) => c.classList.contains("skc-sp")), ...vis.filter((c) => !c.classList.contains("skc-sp"))].slice(0, CARD_MAX_ANIM));
+      const first = (c) => c.classList.contains("cgk") || c.classList.contains("skc-sp"); // Coringa e especiais primeiro
+      const pick = new Set([...vis.filter(first), ...vis.filter((c) => !first(c))].slice(0, CARD_MAX_ANIM));
       let shine = null;
       if (cardCoarse() && vis.length) {
         const mid = innerHeight / 2;
@@ -5576,8 +5609,12 @@
     const spRow = (types, kmax, cls) => { const row = types.map((t) => data.cur[t]).filter(Boolean); return row.length ? '<div class="cards-grid cards-sp-' + cls + '" data-kmax="' + kmax + '"' + cardKStyle("cards-sp-" + cls) + ">" + row.map((sp) => slot(cardInfo(sp.slug, sp, data))).join("") + "</div>" : ""; };
     const kBig = "0.52|1.05", kSmall = "0.52|0.78"; // celular | PC (≥ 760px): limite da escala; a coluna real manda (cardsFitGrids)
     const nothing = !officialGames().length;
+    // Palco da Carta Coringa: acima dos Especiais do mês, aparece mesmo sem jogos.
+    const jokers = [...data.jokers.values()];
+    const jokerStage = jokers.length ? '<section class="cards-stage cards-joker" aria-labelledby="cardsJkTitle"><h3 class="cards-stage-h" id="cardsJkTitle">🃏 Carta Coringa</h3><p class="cards-stage-sub">Carta de baralho com layout próprio · ' + escapeHtml(jokers.map((j) => displayName(j.name)).join(", ")) + "</p>" +
+      '<div class="cards-grid cards-jk" data-kmax="0.78|1.05"' + cardKStyle("cards-jk") + ">" + jokers.map((j) => '<div class="skc-slot"><div class="skc-fit is-cgk">' + jokerHtml(j) + "</div></div>").join("") + "</div></section>" : "";
     box.innerHTML = backBarHtml({ where: "Coleção de cartas", attrs: 'href="./" data-cards-back', tone: "dark", scrolled: bkScrolled(window), max: "1200px" }) + '<div class="cards-wrap">' +
-      '<header class="cards-head"><img src="./assets/escudo-skalama-oficial.png" alt="" width="48" height="64"><div><h2 id="cardsTitle">Coleção de cartas <span>Skalama</span></h2><p>Temporada ' + cardYear() + " · Modo Liga e Super Liga</p></div></header>" +
+      '<header class="cards-head"><img src="./assets/escudo-skalama-oficial.png" alt="" width="48" height="64"><div><h2 id="cardsTitle">Coleção de cartas <span>Skalama</span></h2><p>Temporada ' + cardYear() + " · Modo Liga e Super Liga</p></div></header>" + jokerStage +
       (nothing ? '<p class="cards-empty">As cartas aparecem depois dos primeiros jogos.</p>' :
         (specials.length ? '<section class="cards-stage" aria-labelledby="cardsSpTitle"><h3 class="cards-stage-h" id="cardsSpTitle">⭐ Especiais do mês</h3><p class="cards-stage-sub">' + escapeHtml(monthLabel(data.curKey).split(" ")[0]) + (specials.some((x) => x.partial) ? " (parcial)" : "") + " · uma de cada · só o artilheiro pode repetir</p>" +
           spRow(["mes", "art"], kBig, "big") + spRow(["gk", "con"], kSmall, "small") + "</section>" : "") +
@@ -5639,7 +5676,13 @@
   });
   // ----- Perfil: carta grande, carta da temporada e cartas especiais -----
   function profileCardsHtml(slug) {
-    const data = cardsData(), base = data.bySlug.get(slug);
+    const data = cardsData(), base = data.bySlug.get(slug), joker = data.jokers.get(slug);
+    // Carta Coringa: é a carta principal do perfil (no lugar da de nível/especial), mesmo sem os 3 jogos.
+    if (joker) {
+      cardLoadWinners();
+      return '<section class="pf-cardbox is-cgk" aria-label="Carta do jogador"><div class="pf-cardfit is-cgk">' + jokerHtml(joker, "share") + "</div>" +
+        '<div class="pf-cardacts"><button type="button" class="pf-cardbtn is-y" data-card-share="' + escapeHtml(slug) + '">📲 Compartilhar carta</button><a class="pf-cardbtn is-o" href="#cartas">Ver todas as cartas</a></div></section>';
+    }
     if (!base) return "";
     cardLoadWinners();
     if (!base.eligible) return '<section class="pf-cardbox is-empty"><p>A carta aparece depois do 3º jogo oficial' + (base.keeper ? " no gol" : "") + " (" + Math.min(base.games, 3) + " de 3).</p></section>";
@@ -5650,16 +5693,17 @@
   function profileCardsExtraHtml(slug) {
     const data = cardsData(), base = data.bySlug.get(slug);
     if (!base) return "";
-    const sp = base.eligible && cardSpecialOf(slug, data);
+    // Com Carta Coringa a principal é a Coringa: a de nível vira "Carta da temporada" e TODAS as especiais (até a do mês) ficam na lista.
+    const joker = data.jokers.has(slug), sp = !joker && base.eligible && cardSpecialOf(slug, data);
     const past = [];
     for (const m of data.months) for (const type of CARD_SP_ORDER) if (m.specials[type]?.slug === slug && !(m.key === data.curKey && sp && sp.type === type)) past.push({ key: m.key, type });
-    return (sp ? '<section class="pf-card" aria-labelledby="pfSeasonTitle"><h3 id="pfSeasonTitle" class="pf-h">CARTA DA TEMPORADA</h3><div class="pf-seasonfit">' + cardHtml(cardInfo(slug, null, data), "none") + "</div></section>" : "") +
+    return (sp || (joker && base.eligible) ? '<section class="pf-card" aria-labelledby="pfSeasonTitle"><h3 id="pfSeasonTitle" class="pf-h">CARTA DA TEMPORADA</h3><div class="pf-seasonfit">' + cardHtml(cardInfo(slug, null, data), "none") + "</div></section>" : "") +
       (past.length ? '<section class="pf-card" aria-labelledby="pfSpTitle"><h3 id="pfSpTitle" class="pf-h">CARTAS ESPECIAIS</h3><ul class="pf-ach">' + past.map((x) => '<li><span aria-hidden="true">' + CARD_SP[x.type][1] + "</span><strong>" + CARD_SP[x.type][0] + "</strong><small>" + escapeHtml(monthLabel(x.key)) + "</small></li>").join("") + "</ul></section>" : "");
   }
   // "Compartilhar carta": abre a Divulgação com a arte da carta já escolhida.
   function cardShareArt(slug) {
     const data = cardsData(), sp = cardSpecialOf(slug, data);
-    ART.type = "card"; ART.cardSlug = slug; ART.cardKind = sp ? sp.type : "level";
+    ART.type = "card"; ART.cardSlug = slug; ART.cardKind = data.jokers.has(slug) ? "joker" : sp ? sp.type : "level";
     history.pushState(null, "", location.pathname + location.search);
     pfPrevHash = ""; closeProfile();
     document.body.classList.remove("pv-standalone");
@@ -5720,9 +5764,12 @@
     con: { f: ["#D6E0FF", "#7A9BFF", "#1A2F75", "#D6E0FF", "#FFFFFF", "#7A9BFF"], b: ["#3B5FCC", "#23439C", "#0E1D4D"], t: "#FFFFFF", sub: "#D6E0FF", line: "rgba(255,255,255,.16)", bar: "#0B0B0B", barT: "#7A9BFF", acc: "#0B0B0B", accT: "#7A9BFF", rib: "#0B0B0B", ribT: "#7A9BFF", glow: "rgba(79,123,255,.45)", chart: true, fw: 9 },
   };
   function axCardInfo() {
-    const data = cardsData(), slug = ART.cardSlug && data.bySlug.get(ART.cardSlug)?.eligible ? ART.cardSlug : data.players[0]?.slug;
+    const data = cardsData(), ok = (s) => s && (data.bySlug.get(s)?.eligible || data.jokers.has(s));
+    const slug = ok(ART.cardSlug) ? ART.cardSlug : data.players[0]?.slug || [...data.jokers.keys()][0];
     if (!slug) return { warn: "As cartas aparecem depois do 3º jogo oficial de cada jogador." };
     ART.cardSlug = slug;
+    // Carta Coringa: o padrão do jogador que tem uma; "Carta de nível" só se ele já tiver os 3 jogos.
+    if (data.jokers.has(slug) && (ART.cardKind === "joker" || !data.bySlug.get(slug)?.eligible)) { ART.cardKind = "joker"; return { type: "card", card: { ...data.jokers.get(slug), photo: cardPhotoUrl(slug) } }; }
     const sp = ART.cardKind && ART.cardKind !== "level" ? data.cur[ART.cardKind] : null;
     const special = sp && sp.slug === slug ? sp : null;
     if (!special) ART.cardKind = "level";
@@ -5833,12 +5880,87 @@
     if (sp || info.cls === "elite" || info.cls === "lend") { ctx.save(); ctx.globalCompositeOperation = "overlay"; ctx.globalAlpha = 0.5; ctx.fillStyle = grad(ix, iy, ix + iw, iy + ih, ["rgba(0,0,0,0)", "rgba(255,0,200,.4)", "rgba(0,229,255,.4)", "rgba(255,243,92,.35)", "rgba(0,0,0,0)"]); ctx.fillRect(ix, iy, iw, ih); ctx.restore(); }
     ctx.restore();
   }
+  // Carta Coringa no canvas (310×470 de referência, igual à carta do site; moldura, raios e clarão parados).
+  function axDrawJokerShape(ctx, info, x, y, s) {
+    const W = 310 * s, H = 470 * s, RED = "#B42318", GOLD = "#C8A24A", GREEN = "#1E7A3C";
+    const ga = (a) => "rgba(200,162,74," + a + ")";
+    // Moldura externa (vermelho/dourado/verde sobre preto)
+    ctx.save(); ctx.shadowColor = "rgba(180,35,24,.45)"; ctx.shadowBlur = 40 * s;
+    let frame;
+    if (ctx.createConicGradient) { frame = ctx.createConicGradient(0, x + W / 2, y + H / 2); [[0, RED], [0.15, "#141414"], [0.25, GOLD], [0.38, "#141414"], [0.5, GREEN], [0.63, "#141414"], [0.75, GOLD], [0.88, "#141414"], [1, RED]].forEach(([o, c]) => frame.addColorStop(o, c)); }
+    else { frame = ctx.createLinearGradient(x, y, x + W, y + H); [[0, RED], [0.33, GOLD], [0.66, GREEN], [1, GOLD]].forEach(([o, c]) => frame.addColorStop(o, c)); }
+    axRound(ctx, x, y, W, H, 22 * s); ctx.fillStyle = frame; ctx.fill(); ctx.restore();
+    // Miolo
+    const ix = x + 6 * s, iy = y + 6 * s, iw = W - 12 * s, ih = H - 12 * s;
+    ctx.save(); axRound(ctx, ix, iy, iw, ih, 17 * s); ctx.clip();
+    const bg = ctx.createLinearGradient(0, iy, 0, iy + ih); [[0, "#4A0808"], [0.48, "#1A0505"], [0.52, "#05170B"], [1, "#0B3A1A"]].forEach(([o, c]) => bg.addColorStop(o, c));
+    ctx.fillStyle = bg; ctx.fillRect(ix, iy, iw, ih);
+    // Losangos de verso de baralho
+    ctx.strokeStyle = "rgba(255,255,255,.03)"; ctx.lineWidth = 2 * s;
+    for (let k = -ih; k < iw + ih; k += 13 * s) { ctx.beginPath(); ctx.moveTo(ix + k, iy); ctx.lineTo(ix + k + ih, iy + ih); ctx.stroke(); ctx.beginPath(); ctx.moveTo(ix + k, iy); ctx.lineTo(ix + k - ih, iy + ih); ctx.stroke(); }
+    // Moldura dupla dourada
+    axRound(ctx, ix + 10 * s, iy + 10 * s, iw - 20 * s, ih - 20 * s, 12 * s); ctx.strokeStyle = ga(0.6); ctx.lineWidth = 1.5 * s; ctx.stroke();
+    axRound(ctx, ix + 14 * s, iy + 14 * s, iw - 28 * s, ih - 28 * s, 9 * s); ctx.strokeStyle = ga(0.27); ctx.lineWidth = s; ctx.stroke();
+    // Janela em arco com a foto
+    const wx = ix + 56 * s, wy = iy + 40 * s, ww = iw - 112 * s, wh = 236 * s, rt = ww / 2, rb = 14 * s;
+    const arch = (pad) => { const X = wx - pad, Y = wy - pad, Wd = ww + pad * 2, Ht = wh + pad * 2, R = rt + pad, B = rb + pad; ctx.beginPath(); ctx.moveTo(X, Y + R); ctx.arc(X + R, Y + R, R, Math.PI, Math.PI * 1.5); ctx.lineTo(X + Wd - R, Y); ctx.arc(X + Wd - R, Y + R, R, Math.PI * 1.5, 0); ctx.lineTo(X + Wd, Y + Ht - B); ctx.arcTo(X + Wd, Y + Ht, X + Wd - B, Y + Ht, B); ctx.lineTo(X + B, Y + Ht); ctx.arcTo(X, Y + Ht, X, Y + Ht - B, B); ctx.closePath(); };
+    arch(5 * s); ctx.strokeStyle = ga(0.4); ctx.lineWidth = s; ctx.stroke();
+    arch(2.5 * s); ctx.strokeStyle = "#0B0B0B"; ctx.lineWidth = 4 * s; ctx.stroke();
+    ctx.save(); arch(0); ctx.clip();
+    const cx0 = wx + ww / 2, cy0 = wy + wh * 0.6, glow = ctx.createRadialGradient(cx0, cy0, 0, cx0, cy0, ww * 0.7);
+    glow.addColorStop(0, "rgba(180,35,24,.44)"); glow.addColorStop(1, "#1A0505"); ctx.fillStyle = glow; ctx.fillRect(wx, wy, ww, wh);
+    ctx.fillStyle = ga(0.11);
+    for (let a = 0; a < 360; a += 20) { const r1 = (a * Math.PI) / 180, r2 = ((a + 7) * Math.PI) / 180; ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0 + Math.cos(r1) * 400 * s, cy0 + Math.sin(r1) * 400 * s); ctx.lineTo(cx0 + Math.cos(r2) * 400 * s, cy0 + Math.sin(r2) * 400 * s); ctx.closePath(); ctx.fill(); }
+    const photo = axImg(info.photo);
+    if (photo) { const dh = wh * 0.96, dw = (dh * photo.naturalWidth) / photo.naturalHeight; ctx.drawImage(photo, cx0 - dw / 2, wy + wh - dh, dw, dh); }
+    else { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.beginPath(); ctx.arc(cx0, wy + wh - 120 * s, 40 * s, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(cx0, wy + wh, 80 * s, 70 * s, 0, Math.PI, 0); ctx.fill(); }
+    ctx.restore();
+    arch(0); ctx.strokeStyle = GOLD; ctx.lineWidth = 2 * s; ctx.stroke();
+    // Índices de canto (121 em ouro metálico) e escudo
+    const ovr = String(info.ovr), metal = (yy, size) => { const g = ctx.createLinearGradient(0, yy - size, 0, yy); g.addColorStop(0, "#FFF2C4"); g.addColorStop(0.5, "#E0B04A"); g.addColorStop(1, "#8A5A12"); return g; };
+    const index = (big) => {
+      const size = (big ? 54 : 30) * s; axFont(ctx, 0, size, true); const tw = ctx.measureText(ovr).width, cx = tw / 2;
+      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#000"; ctx.fillText(ovr, cx, size * 0.86 + 2 * s); ctx.fillStyle = metal(size * 0.86, size * 0.8); ctx.fillText(ovr, cx, size * 0.86);
+      let yy = size * 0.86;
+      if (big) { ctx.fillStyle = "#E0B04A"; ctx.font = "900 " + 12 * s + 'px "Barlow Condensed", sans-serif'; axSpacing(ctx, 1.7 * s); ctx.fillText("LIN", cx, yy + 16 * s); axSpacing(ctx, 0); yy += 16 * s; }
+      ctx.fillStyle = big ? RED : GREEN; ctx.font = "700 " + 16 * s + "px " + AX_TEXT; ctx.fillText(big ? "♦" : "♣", cx, yy + 19 * s);
+    };
+    ctx.save(); ctx.translate(ix + 20 * s, iy + 20 * s); index(true); ctx.restore();
+    ctx.save(); ctx.translate(ix + iw - 20 * s, iy + ih - 20 * s); ctx.rotate(Math.PI); index(false); ctx.restore();
+    const crest = axImg(info.crest);
+    if (crest) { const r = crest.naturalWidth / crest.naturalHeight, w = r >= 1 ? 40 * s : 40 * s * r, h = r >= 1 ? (40 * s) / r : 40 * s; ctx.drawImage(crest, ix + iw - 20 * s - 40 * s + (40 * s - w) / 2, iy + 22 * s + (40 * s - h) / 2, w, h); }
+    // "CORINGA" nas laterais
+    ctx.fillStyle = ga(0.6); ctx.font = "900 " + 15 * s + 'px "Barlow Condensed", sans-serif'; axSpacing(ctx, 7.5 * s); ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.save(); ctx.translate(ix + 32 * s, iy + 120 * s + ctx.measureText("CORINGA").width); ctx.rotate(-Math.PI / 2); ctx.fillText("CORINGA", 0, 0); ctx.restore();
+    ctx.save(); ctx.translate(ix + iw - 32 * s, iy + 84 * s); ctx.rotate(Math.PI / 2); ctx.fillText("CORINGA", 0, 0); ctx.restore(); axSpacing(ctx, 0);
+    // Nome com sombra vermelha/verde e "CORINGA" embaixo
+    const name = displayName(info.name).toUpperCase(); let size = (name.length > 12 ? 30 : name.length > 9 ? 34 : 40) * s;
+    axFont(ctx, 0, size, true); axSpacing(ctx, size * 0.05); while (ctx.measureText(name).width > iw - 50 * s && size > 14 * s) { size -= s; axFont(ctx, 0, size, true); axSpacing(ctx, size * 0.05); }
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; const ny = iy + 282 * s + 34 * s, mx = ix + iw / 2;
+    ctx.fillStyle = RED; ctx.fillText(name, mx + 2 * s, ny + 2 * s); ctx.fillStyle = GREEN; ctx.fillText(name, mx - 2 * s, ny - 2 * s); ctx.fillStyle = "#FFFFFF"; ctx.fillText(name, mx, ny); axSpacing(ctx, 0);
+    ctx.font = "900 " + 12 * s + 'px "Barlow Condensed", sans-serif'; axSpacing(ctx, 4 * s); ctx.fillStyle = "#E0B04A"; ctx.fillText("CORINGA", mx + 2 * s, ny + 18 * s); axSpacing(ctx, 0);
+    ctx.fillStyle = GOLD; ctx.fillRect(mx - 72 * s, ny + 13 * s, 26 * s, s); ctx.fillRect(mx + 46 * s, ny + 13 * s, 26 * s, s);
+    // Estatísticas: faixa única de 6 colunas
+    const sx = ix + 22 * s, sw = iw - 44 * s, sy = iy + 340 * s, sh = 44 * s, cw = sw / 6;
+    ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fillRect(sx, sy, sw, sh); ctx.fillStyle = ga(0.4); ctx.fillRect(sx, sy, sw, s); ctx.fillRect(sx, sy + sh - s, sw, s);
+    info.stats.forEach(([k, v], i) => {
+      const c = sx + cw * i + cw / 2; if (i) { ctx.fillStyle = ga(0.2); ctx.fillRect(sx + cw * i, sy + s, s, sh - 2 * s); }
+      ctx.fillStyle = "#9A9A92"; axFont(ctx, 800, 9 * s); axSpacing(ctx, 0.9 * s); ctx.textBaseline = "top"; ctx.fillText(k, c, sy + 7 * s); axSpacing(ctx, 0);
+      ctx.fillStyle = "#FFFFFF"; axFont(ctx, 0, 20 * s, true); ctx.fillText(String(v), c, sy + 19 * s);
+    });
+    ctx.textBaseline = "alphabetic"; ctx.fillStyle = GOLD; axFont(ctx, 800, 9 * s); axSpacing(ctx, 2.5 * s); ctx.fillText("SKALAMA " + cardYear(), mx, iy + ih - 24 * s); axSpacing(ctx, 0);
+    ctx.restore();
+    ctx.save(); axRound(ctx, ix, iy, iw, ih, 17 * s); ctx.strokeStyle = ga(0.4); ctx.lineWidth = s; ctx.stroke(); ctx.restore();
+  }
   function axDrawCard(ctx, W, H, story, info) {
     const top = story ? 220 : 70, bottom = story ? H - 230 : H - 70, card = info.card;
     let y = axBrand(ctx, W, top, story);
-    y = axPills(ctx, W, y + (story ? 6 : 0), [{ text: card.sp ? CARD_SP[card.sp.type][0].toUpperCase() : "CARTA DO JOGADOR", style: "yellow" }], story) + (story ? 40 : 24);
-    const avail = bottom - 60 - y, s = Math.min(avail / 490, (W - 200) / 300), cw = 300 * s;
-    axDrawCardShape(ctx, card, (W - cw) / 2, y + (avail - 490 * s) / 2, s);
+    y = axPills(ctx, W, y + (story ? 6 : 0), [{ text: card.joker ? "CARTA CORINGA" : card.sp ? CARD_SP[card.sp.type][0].toUpperCase() : "CARTA DO JOGADOR", style: "yellow" }], story) + (story ? 40 : 24);
+    const rw = card.joker ? 310 : 300, rh = card.joker ? 470 : 490;
+    const avail = bottom - 60 - y, s = Math.min(avail / rh, (W - 200) / rw), cw = rw * s;
+    if (card.joker) axDrawJokerShape(ctx, card, (W - cw) / 2, y + (avail - rh * s) / 2, s);
+    else axDrawCardShape(ctx, card, (W - cw) / 2, y + (avail - rh * s) / 2, s);
     axFooter(ctx, W, bottom - 6);
   }
   function renderAll() {
@@ -6508,8 +6630,11 @@
       $("axGames").innerHTML = '<div class="ax-seg">' + AX_SCOPES.map(([key, label]) => '<button type="button" class="ax-segbtn' + (ART.scope === key ? " is-on" : "") + '" data-ax-scope="' + key + '" aria-pressed="' + (ART.scope === key) + '">' + label + "</button>").join("") + "</div>";
     } else if (needsCard) {
       const data = cardsData(), sp = CARD_SP_ORDER.map((t) => data.cur[t]).filter((x) => x && x.slug === ART.cardSlug);
-      const markup = '<label class="ax-card-pick"><span>Jogador</span><select data-ax-card-player>' + data.players.map((c) => '<option value="' + escapeHtml(c.slug) + '"' + (c.slug === ART.cardSlug ? " selected" : "") + ">" + escapeHtml(displayName(c.name) + " · " + c.ovr) + "</option>").join("") + "</select></label>" +
-        '<div class="ax-seg">' + [["level", "Carta de nível"], ...sp.map((x) => [x.type, CARD_SP[x.type][1] + " " + CARD_SP[x.type][0]])].map(([key, label]) => '<button type="button" class="ax-segbtn' + (ART.cardKind === key ? " is-on" : "") + '" data-ax-card-kind="' + key + '" aria-pressed="' + (ART.cardKind === key) + '">' + escapeHtml(label) + "</button>").join("") + "</div>";
+      // Quem tem Carta Coringa entra na lista mesmo sem os 3 jogos (opção "🃏 Carta Coringa").
+      const pickList = [...[...data.jokers.values()].filter((j) => !data.bySlug.get(j.slug)?.eligible), ...data.players], hasJoker = data.jokers.has(ART.cardSlug), hasLevel = !!data.bySlug.get(ART.cardSlug)?.eligible;
+      const kinds = [...(hasJoker ? [["joker", "🃏 Carta Coringa"]] : []), ...(hasLevel ? [["level", "Carta de nível"]] : []), ...sp.map((x) => [x.type, CARD_SP[x.type][1] + " " + CARD_SP[x.type][0]])];
+      const markup = '<label class="ax-card-pick"><span>Jogador</span><select data-ax-card-player>' + pickList.map((c) => '<option value="' + escapeHtml(c.slug) + '"' + (c.slug === ART.cardSlug ? " selected" : "") + ">" + escapeHtml(displayName(c.name) + " · " + (c.joker ? c.ovr + " 🃏" : c.ovr)) + "</option>").join("") + "</select></label>" +
+        '<div class="ax-seg">' + kinds.map(([key, label]) => '<button type="button" class="ax-segbtn' + (ART.cardKind === key ? " is-on" : "") + '" data-ax-card-kind="' + key + '" aria-pressed="' + (ART.cardKind === key) + '">' + escapeHtml(label) + "</button>").join("") + "</div>";
       if ($("axGames").innerHTML !== markup) $("axGames").innerHTML = markup;
     } else $("axGames").innerHTML = "";
     // Passo 3
@@ -6601,7 +6726,7 @@
     box.addEventListener("change", (event) => {
       const target = event.target;
       if (target.dataset.axCheck) { ART[target.dataset.axCheck] = target.checked; renderArt(); }
-      else if (target.hasAttribute("data-ax-card-player")) { ART.cardSlug = target.value; ART.cardKind = "level"; renderArt(); }
+      else if (target.hasAttribute("data-ax-card-player")) { ART.cardSlug = target.value; ART.cardKind = cardsData().jokers.has(target.value) ? "joker" : "level"; renderArt(); }
       else if (target.dataset.logoTeam) { uploadTeamLogo(target.dataset.logoTeam, target.files?.[0]); target.value = ""; }
     });
   }
